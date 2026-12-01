@@ -1,0 +1,11 @@
+{
+	"luci-mod-status-compile-info": {
+		"description": "Grant access to compile info file for status display",
+		"read": {
+			"file": {
+				"/etc/compile_info": [ "read" ],
+				"/etc/openwrt_release": [ "read" ]
+			}
+		}
+	}
+}

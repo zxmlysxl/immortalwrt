@@ -265,8 +265,15 @@ jobs:
           # 后直接 exit 1，导致整个 step 失败。make defconfig 用默认值填充，
           # 不交互，不受循环依赖影响，且 .config 已包含 CONFIG_TARGET_x86_64=y
           # 所以 target 架构会被正确保留。
+          # defconfig 会重置 .config 到默认, 把 build 前 commit 里启用的包全部冲掉
+          # (如 CONFIG_PACKAGE_tailscale=y 等) -> rootfs 装包时这些包不进 install list, 固件缺包.
+          # 修复: defconfig 前备份所有 =y 的包, defconfig 后写回.
+          grep -E '^CONFIG_[A-Z_]+=y$' .config > /tmp/config-enabled-before-defconfig.txt 2>/dev/null || true
+          echo "备份 enabled 包数: $(wc -l < /tmp/config-enabled-before-defconfig.txt 2>/dev/null)"
           make defconfig
-          # 追加必要的自定义配置
+          # 写回 defconfig 冲掉的 enabled 包
+          grep -E '^(CONFIG_PACKAGE_[A-Za-z0-9._-]+|CONFIG_USE_APK|CONFIG_TARGET_[A-Za-z0-9._-]+|CONFIG_TARGET_ROOTFS_[A-Za-z0-9._-]+|CONFIG_TARGET_IMAGES_[A-Za-z0-9._-]+|CONFIG_TARGET_PROFILE_[A-Za-z0-9._-]+)=' /tmp/config-enabled-before-defconfig.txt | sort -u >> .config 2>/dev/null || true
+          echo "写回 enabled 包数: $(grep -cE '^CONFIG_PACKAGE_' /tmp/config-enabled-before-defconfig.txt 2>/dev/null)"
           echo "CONFIG_GOLANG_MOD_CACHE_WORLD_READABLE=y" >> .config
           # 注入编译时间戳
           sed -i "s/__BUILD_TIME__/$(date +\"%Y%m%d%H%M\")/g" .config

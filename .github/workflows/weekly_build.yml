@@ -89,8 +89,10 @@ jobs:
           rm -f target/linux/generic/backport-6.18/706-v7.2-bus-mhi-host-pci_generic-round-up-nr_irqs-to-a-power-of-two.patch
           # mediatek: realtek PHY patch targeting Linux 6.19+ kernel headers (upstream re-adds it on every sync)
           rm -f target/linux/mediatek/patches-6.18/733-net-phy-realtek-support-LED-polarity-on-RTL8221B.patch
+          # dnsmasq: upstream 005-fix-severe-SIGHUP-reload-slowdown duplicates our 001-fix_severe_SIGHUP patch and conflicts with it (hunks #2/#3 fail)
+          rm -f package/network/services/dnsmasq/patches/005-fix-severe-SIGHUP-reload-slowdown.patch
           # Stage deletions
-          git add -u target/linux/generic/backport-6.18/ target/linux/generic/pending-6.18/ target/linux/generic/hack-6.18/ target/linux/mediatek/patches-6.18/
+          git add -u target/linux/generic/backport-6.18/ target/linux/generic/pending-6.18/ target/linux/generic/hack-6.18/ target/linux/mediatek/patches-6.18/ package/network/services/dnsmasq/patches/
           git diff --cached --quiet || git commit -m "chore: drop broken realtek PHY patches" --allow-empty 2>/dev/null || true
           echo "=== Patch cleanup done ==="
 
@@ -159,7 +161,9 @@ jobs:
           rm -f target/linux/generic/backport-6.18/706-v7.2-bus-mhi-host-pci_generic-round-up-nr_irqs-to-a-power-of-two.patch
           # mediatek: realtek PHY patch targeting Linux 6.19+ kernel headers (upstream re-adds it on every sync)
           rm -f target/linux/mediatek/patches-6.18/733-net-phy-realtek-support-LED-polarity-on-RTL8221B.patch
-          git add -u target/linux/generic/backport-6.18/ target/linux/generic/pending-6.18/ target/linux/generic/hack-6.18/ target/linux/mediatek/patches-6.18/
+          # dnsmasq: upstream re-adds 005-fix-severe-SIGHUP-reload-slowdown which conflicts with our 001-fix_severe_SIGHUP patch
+          rm -f package/network/services/dnsmasq/patches/005-fix-severe-SIGHUP-reload-slowdown.patch
+          git add -u target/linux/generic/backport-6.18/ target/linux/generic/pending-6.18/ target/linux/generic/hack-6.18/ target/linux/mediatek/patches-6.18/ package/network/services/dnsmasq/patches/
           git diff --cached --quiet || git commit -m "chore: drop broken realtek PHY patches and MHI patch (re-applied by upstream sync)" --allow-empty 2>/dev/null || true
 
       # ========== Fix bpf-headers Makefile (re-applied after each sync) ==========

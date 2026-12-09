@@ -89,8 +89,16 @@ jobs:
           rm -f target/linux/generic/backport-6.18/706-v7.2-bus-mhi-host-pci_generic-round-up-nr_irqs-to-a-power-of-two.patch
           # mediatek: realtek PHY patch targeting Linux 6.19+ kernel headers (upstream re-adds it on every sync)
           rm -f target/linux/mediatek/patches-6.18/733-net-phy-realtek-support-LED-polarity-on-RTL8221B.patch
-          # dnsmasq: upstream 005-fix-severe-SIGHUP-reload-slowdown duplicates our 001-fix_severe_SIGHUP patch and conflicts with it (hunks #2/#3 fail)
+          # dnsmasq: upstream renumbered its patch set; upstream 006-013 duplicate our 002-009 fixes and fail to apply on top of them
           rm -f package/network/services/dnsmasq/patches/005-fix-severe-SIGHUP-reload-slowdown.patch
+          rm -f package/network/services/dnsmasq/patches/006-tune-store_name-fix-in-47864f3.patch
+          rm -f package/network/services/dnsmasq/patches/007-Fix-heap-OOB-read-in-zone_status.patch
+          rm -f package/network/services/dnsmasq/patches/008-Fix-subdomain-test-in-find_soa.patch
+          rm -f package/network/services/dnsmasq/patches/009-Improve-resistance-to-many-simultaneous-TCP-connecti.patch
+          rm -f package/network/services/dnsmasq/patches/010-Fix-logic-error-in-TFTP-caching.patch
+          rm -f package/network/services/dnsmasq/patches/011-Fix-off-by-one-bounds-check-in-DHCPv6-FQDN-option.patch
+          rm -f package/network/services/dnsmasq/patches/012-Fix-DNS-name-buffer-overflow.patch
+          rm -f package/network/services/dnsmasq/patches/013-Fix-OOB-heap-write-in-blockdata_read.patch
           # Stage deletions
           git add -u target/linux/generic/backport-6.18/ target/linux/generic/pending-6.18/ target/linux/generic/hack-6.18/ target/linux/mediatek/patches-6.18/ package/network/services/dnsmasq/patches/
           git diff --cached --quiet || git commit -m "chore: drop broken realtek PHY patches" --allow-empty 2>/dev/null || true
@@ -161,8 +169,16 @@ jobs:
           rm -f target/linux/generic/backport-6.18/706-v7.2-bus-mhi-host-pci_generic-round-up-nr_irqs-to-a-power-of-two.patch
           # mediatek: realtek PHY patch targeting Linux 6.19+ kernel headers (upstream re-adds it on every sync)
           rm -f target/linux/mediatek/patches-6.18/733-net-phy-realtek-support-LED-polarity-on-RTL8221B.patch
-          # dnsmasq: upstream re-adds 005-fix-severe-SIGHUP-reload-slowdown which conflicts with our 001-fix_severe_SIGHUP patch
+          # dnsmasq: upstream re-adds renumbered duplicates (005-013) of our 001-009 fixes
           rm -f package/network/services/dnsmasq/patches/005-fix-severe-SIGHUP-reload-slowdown.patch
+          rm -f package/network/services/dnsmasq/patches/006-tune-store_name-fix-in-47864f3.patch
+          rm -f package/network/services/dnsmasq/patches/007-Fix-heap-OOB-read-in-zone_status.patch
+          rm -f package/network/services/dnsmasq/patches/008-Fix-subdomain-test-in-find_soa.patch
+          rm -f package/network/services/dnsmasq/patches/009-Improve-resistance-to-many-simultaneous-TCP-connecti.patch
+          rm -f package/network/services/dnsmasq/patches/010-Fix-logic-error-in-TFTP-caching.patch
+          rm -f package/network/services/dnsmasq/patches/011-Fix-off-by-one-bounds-check-in-DHCPv6-FQDN-option.patch
+          rm -f package/network/services/dnsmasq/patches/012-Fix-DNS-name-buffer-overflow.patch
+          rm -f package/network/services/dnsmasq/patches/013-Fix-OOB-heap-write-in-blockdata_read.patch
           git add -u target/linux/generic/backport-6.18/ target/linux/generic/pending-6.18/ target/linux/generic/hack-6.18/ target/linux/mediatek/patches-6.18/ package/network/services/dnsmasq/patches/
           git diff --cached --quiet || git commit -m "chore: drop broken realtek PHY patches and MHI patch (re-applied by upstream sync)" --allow-empty 2>/dev/null || true
 

@@ -374,6 +374,45 @@ jobs:
       - name: Compile firmware
         id: compile
         run: |
+          # 剔除针对旧 gdb 版本写死上下文的补丁（gdb 源码树里已含修复或上下文已漂移）。
+          # 2026-12-10: 上游把 gdb 升到 18.1，其自带的 zlib 已移除 TARGET_OS_MAC，
+          # 130 补丁（针对 16.3）在 18.1 上 hunk FAILED，直接炸掉 toolchain。
+          # 这里按"当前版本 + 上下文"双条件动态剔除，不再写死版本号。
+          for p in toolchain/gdb/patches/*.patch; do
+            [ -f "$p" ] || continue
+            # 提取补丁中针对 zlib/zutil.h 的 hunk 上下文行
+            if ! grep -q 'zlib/zutil.h' "$p"; then
+              continue
+            fi
+            # 从当前 Makefile 读 GDB 版本
+            GDB_V=$(grep '^PKG_VERSION:=' toolchain/gdb/Makefile | cut -d'=' -f2 | tr -d ' ')
+            echo "=== gdb version on this tree: $GDB_V ==="
+            # 下载（或复用缓存的）源码包里的 zutil.h 验证上下文是否仍匹配
+            DL="dl/gdb-${GDB_V}.tar.xz"
+            ZUTIL_TMP="$(mktemp -d)/zutil.h"
+            if [ ! -f "$DL" ]; then
+              curl -sL --max-time 120 -o "$DL" "https://ftp.gnu.org/gnu/gdb/gdb-${GDB_V}.tar.xz" || true
+            fi
+            if [ -f "$DL" ]; then
+              xzcat "$DL" 2>/dev/null | tar -xF /dev/stdin "gdb-${GDB_V}/zlib/zutil.h" -O > "$ZUTIL_TMP" 2>/dev/null || true
+            fi
+            if [ -s "$ZUTIL_TMP" ]; then
+              # 逐条检查补丁中要删除的行（-开头、非---）是否还在源码里
+              STALE=0
+              while IFS= read -r line; do
+                ctx="${line#-}"
+                [ -z "$ctx" ] && continue
+                if ! grep -qxF "$ctx" "$ZUTIL_TMP"; then
+                  echo "stale context in $p: [$ctx]"
+                  STALE=1
+                fi
+              done < <(grep -E '^-[^-]' "$p")
+              if [ "$STALE" = "1" ]; then
+                echo "removing stale patch: $p"
+                rm -f "$p"
+              fi
+            fi
+          done
           mkdir -p ${{ github.workspace }}/.ccache ${{ github.workspace }}/.go_mod_cache ${{ github.workspace }}/.go_gocache
           echo "=== Compiling firmware (x86_64 EFI, ccache enabled) ==="
           echo "=== ccache stats before: ==="

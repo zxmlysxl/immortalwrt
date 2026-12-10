@@ -125,6 +125,20 @@ jobs:
                   git checkout --ours "$f"
                   git add "$f"
                   ;;
+                toolchain/gcc/Config.in|toolchain/gcc/Config.version)
+                  # Our .config pins GCC_VERSION=14.4.0; taking theirs flips the
+                  # kconfig default to 15.3.0, make defconfig re-resolves to gcc 15,
+                  # and upstream's 15.x-only patches fail on our tree (run 48537083997).
+                  git checkout --ours "$f"
+                  git add "$f"
+                  ;;
+                toolchain/gdb/Makefile)
+                  # Same class of problem as Config.version: --theirs silently bumps
+                  # PKG_VERSION (16.3 -> 18.1) while sibling unconflicted patch files
+                  # keep old-version hunks, breaking the toolchain (run 48513518826).
+                  git checkout --ours "$f"
+                  git add "$f"
+                  ;;
                 *)
                   git checkout --theirs "$f"
                   git add "$f"

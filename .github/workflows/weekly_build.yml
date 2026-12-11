@@ -196,6 +196,35 @@ jobs:
           git add -u target/linux/generic/backport-6.18/ target/linux/generic/pending-6.18/ target/linux/generic/hack-6.18/ target/linux/mediatek/patches-6.18/ package/network/services/dnsmasq/patches/
           git diff --cached --quiet || git commit -m "chore: drop broken realtek PHY patches and MHI patch (re-applied by upstream sync)" --allow-empty 2>/dev/null || true
 
+      # ========== Drop kernel patches that upstream removed/renamed ==========
+      - name: Drop stale kernel patches
+        run: |
+          # Upstream regularly rewrites, renames or drops kernel patches. Our tree
+          # keeps the old copy, and after the sync BOTH exist -> the stale copy
+          # fails to apply and kills the kernel build
+          # (run 48676324929: pending-6.18/797-02 hunk #1 FAILED at 233).
+          # Rule: any local patch file that no longer exists upstream is a stale
+          # upstream copy -> drop it. Locally authored patches are protected by
+          # the allowlist file target/linux/generic/.local-patches.txt.
+          ALLOWLIST=target/linux/generic/.local-patches.txt
+          touch "$ALLOWLIST"
+          for d in target/linux/generic/pending-6.18 target/linux/generic/backport-6.18 target/linux/generic/hack-6.18 target/linux/mediatek/patches-6.18; do
+            [ -d "$d" ] || continue
+            UP_LIST=$(git ls-tree --name-only upstream/master "$d/" 2>/dev/null | xargs -n1 basename 2>/dev/null)
+            [ -n "$UP_LIST" ] || continue
+            for f in "$d"/*.patch; do
+              [ -f "$f" ] || continue
+              b=$(basename "$f")
+              grep -qxF "$b" "$ALLOWLIST" && { echo "keep (allowlisted local patch): $f"; continue; }
+              if ! grep -qxF "$b" <<< "$UP_LIST"; then
+                echo "drop stale patch (removed/renamed upstream): $f"
+                rm -f "$f"
+              fi
+            done
+          done
+          git add -u target/linux/generic/pending-6.18/ target/linux/generic/backport-6.18/ target/linux/generic/hack-6.18/ target/linux/mediatek/patches-6.18/ 2>/dev/null || true
+          git diff --cached --quiet || git commit -m "chore: drop kernel patches removed upstream" --allow-empty 2>/dev/null || true
+
       # ========== Fix bpf-headers Makefile (re-applied after each sync) ==========
       - name: Fix bpf-headers Makefile
         run: |

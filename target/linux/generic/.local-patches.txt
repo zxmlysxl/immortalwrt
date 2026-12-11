@@ -1,0 +1,4 @@
+# Locally authored kernel patches that must NOT be dropped by the
+# "Drop stale kernel patches" workflow step (they never existed upstream).
+# Format: one file basename per line.
+750-net-phy-realtek-add-rtl8261c-led-support.patch

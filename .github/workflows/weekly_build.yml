@@ -225,6 +225,27 @@ jobs:
           git add -u target/linux/generic/pending-6.18/ target/linux/generic/backport-6.18/ target/linux/generic/hack-6.18/ target/linux/mediatek/patches-6.18/ 2>/dev/null || true
           git diff --cached --quiet || git commit -m "chore: drop kernel patches removed upstream" --allow-empty 2>/dev/null || true
 
+      # ========== Drop package patches obsoleted by an upstream version bump ==========
+      - name: Drop stale package patches
+        run: |
+          # When upstream bumps a package version and ships the fixes in the
+          # release, it removes the package's patches/ directory. Our tree keeps
+          # the old patches, the sync adopts upstream's Makefile, and the stale
+          # patches then fail to apply (run 48686768432: libffi 3.8.0 patches vs
+          # upstream's 3.8.3 -> all hunks failed).
+          # Rule: if the package exists upstream but upstream ships no patches
+          # for it, our copies of those patches are stale -> drop them.
+          for d in $(git ls-files 'package/*/patches/*.patch' | xargs -n1 dirname 2>/dev/null | sort -u); do
+            pkg=${d%/patches}
+            git cat-file -e upstream/master:"$pkg/Makefile" 2>/dev/null || continue
+            up_patches=$(git ls-tree --name-only upstream/master "$d/" 2>/dev/null | grep -c '\.patch$' || true)
+            [ "$up_patches" = "0" ] || continue
+            echo "upstream ships no patches for $pkg -> dropping stale local patches"
+            rm -f "$d"/*.patch
+          done
+          git add -u package/ 2>/dev/null || true
+          git diff --cached --quiet || git commit -m "chore: drop package patches obsoleted upstream" --allow-empty 2>/dev/null || true
+
       # ========== Fix bpf-headers Makefile (re-applied after each sync) ==========
       - name: Fix bpf-headers Makefile
         run: |

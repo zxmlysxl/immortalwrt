@@ -493,6 +493,15 @@ jobs:
               for p in $BADPKGS; do
                 NAME=${p##*/}
                 echo "--- 剔除 $NAME (源码不可达, 本轮不参与编译) ---"
+                # 必需包绝不能被静默剔除：tailscale 被剔除时固件里只剩一个
+                # 没有守护进程的 LuCI 界面 (run 48708361809 就这样"成功"了)。
+                case "$NAME" in
+                  tailscale|luci-app-tailscale|luci-app-harbor-file-pro)
+                    echo "❌ 必需包 $NAME 构建失败，拒绝剔除: 该固件不完整"
+                    echo "::notice::Required package $NAME failed to build - aborting instead of shipping an incomplete firmware"
+                    exit 1
+                    ;;
+                esac
                 sed -i "/^CONFIG_PACKAGE_${NAME}=/d" .config
                 case "$NAME" in
                   luci-app-*) sed -i "/^CONFIG_PACKAGE_luci-i18n-${NAME#luci-app-}=/d" .config ;;

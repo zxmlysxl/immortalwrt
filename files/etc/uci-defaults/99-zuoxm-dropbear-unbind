@@ -1,0 +1,14 @@
+#!/bin/sh
+# On firmware update: unbind SSH from any interface (default unchecked).
+# If DirectInterface is set to 'lan' (the old default), remove it so the
+# LuCI 绑定接口 checkbox shows as unchecked after flashing new firmware.
+if [ -f /etc/config/dropbear ]; then
+    current=$(uci -q get dropbear.@dropbear[0].DirectInterface 2>/dev/null)
+    if [ "$current" = "lan" ] || [ "$current" = "lo" ]; then
+        uci delete dropbear.@dropbear[0].DirectInterface
+        uci delete dropbear.@dropbear[0]._direct
+        uci commit dropbear
+        logger -t zuoxm "dropbear: removed DirectInterface default (unbound SSH)"
+    fi
+fi
+exit 0

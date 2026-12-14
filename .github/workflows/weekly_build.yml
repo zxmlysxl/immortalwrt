@@ -279,6 +279,17 @@ jobs:
           ./scripts/feeds install -a -p zuoxm -f 2>/dev/null || true
 
       # ========== Install required tools ==========
+      # ========== 保证 rust 工具链可下载 ==========
+      # feeds/packages/lang/rust 从源码构建 host rustc, 需要从
+      # ci-artifacts.rust-lang.org 拉 rust-dev 预编译包加速 LLVM 构建。
+      # Rust 官方会清理旧版本的 CI 产物, 上游 pinned 的 1.96.1 已被清理,
+      # 结果是 "ERROR: failed to download llvm from ci" -> 整轮固件报废。
+      # 这里探测产物是否还在, 不在就自动换到仍有产物的版本(并同步 PKG_HASH)。
+      - name: Ensure rust toolchain sources are reachable
+        run: |
+          echo "=== 检查 rust 工具链可用性 ==="
+          python3 scripts/fix_rust_toolchain.py . || echo "::warning::rust 工具链检查异常, 继续"
+
       - name: Install build tools
         run: |
           echo "=== Installing required tools ==="

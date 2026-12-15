@@ -139,6 +139,15 @@ jobs:
                   git checkout --ours "$f"
                   git add "$f"
                   ;;
+                tools/*)
+                  # 2026-12-15: 上游 tools/* 与本地 autotools 缓存/并行构建补丁冲突,
+                  # --theirs 会破坏 host 工具链 (libtool/dosfstools autoreconf 竞态,
+                  # 连续 4 次 run 在 03:37/04:02/07:50/08:06 全部因此失败)。
+                  # 本地 tools/ 补丁 (c3447b76fe 并行构建 + 6eae1d6b77 autotools 缓存)
+                  # 是构建提速关键, 保留 ours。
+                  git checkout --ours "$f"
+                  git add "$f"
+                  ;;
                 *)
                   git checkout --theirs "$f"
                   git add "$f"

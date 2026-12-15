@@ -1,0 +1,71 @@
+name: Firmware boot test (QEMU)
+
+# 用 QEMU 把发布出来的固件真机引导一遍, 抓串口日志。
+# 目的: 编译成功 != 能引导。2026-12-14 的固件编译成功但用户反馈无法引导,
+# 说明光看 workflow 绿灯不够, 必须有"能引导"的冒烟测试。
+#
+# 用法:
+#   workflow_dispatch, inputs.tag 填 release tag (留空 = 最新一个)
+#   失败判定: 240 秒内没出现 OpenWrt 登录提示就算不通过
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (留空=最新)'
+        required: false
+        default: ''
+      timeout:
+        description: '等待引导完成的秒数'
+        required: false
+        default: '240'
+
+jobs:
+  boot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Download firmware
+        run: |
+          set -e
+          if [ -z "${{ inputs.tag }}" ]; then
+            TAG=$(gh release list --repo ${{ github.repository }} --limit 1 --json tagName --jq '.[0].tagName')
+          else
+            TAG="${{ inputs.tag }}"
+          fi
+          echo "TAG=$TAG"
+          echo "TAG=$TAG" >> $GITHUB_ENV
+          gh release download "$TAG" --repo ${{ github.repository }} --pattern '*.img.gz' --dir /tmp/fw
+          ls -l /tmp/fw
+          cd /tmp/fw && gunzip -f *.img.gz && ls -l
+          IMAGE=$(ls /tmp/fw/*.img | head -1)
+          echo "IMAGE=$IMAGE" >> $GITHUB_ENV
+
+      - name: Boot in QEMU and capture serial console
+        run: |
+          set -e
+          echo "=== 引导 $IMAGE (最多 ${{ inputs.timeout }} 秒) ==="
+          set +e
+          timeout -s KILL ${{ inputs.timeout }} \
+            qemu-system-x86_64 \
+              -nographic -no-reboot \
+              -m 512 -smp 2 \
+              -drive file=$IMAGE,format=raw,if=virtio \
+              -netdev user,id=n0 -device virtio-net-pci,netdev=n0 \
+              2>&1 | tee /tmp/serial.log
+          set -e
+          echo "=== 串口日志尾部 ==="
+          tail -60 /tmp/serial.log
+
+      - name: Verdict
+        run: |
+          if grep -q "Please press Enter to activate this console" /tmp/serial.log; then
+            echo "✅ 引导成功: 出现 OpenWrt 登录提示"
+          elif grep -qiE "VFS: Unable to mount root fs|Kernel panic|not syncing" /tmp/serial.log; then
+            echo "❌ 引导失败: 内核报错"
+            grep -iE -A3 "VFS: Unable to mount root fs|Kernel panic|not syncing" /tmp/serial.log | head -40
+            exit 1
+          else
+            echo "❌ 引导失败: ${{ inputs.timeout }} 秒内没有出现登录提示"
+            exit 1
+          fi

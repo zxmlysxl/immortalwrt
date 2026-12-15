@@ -632,6 +632,46 @@ jobs:
           echo "=== $NEW_NAME ($SIZE) ==="
           ls -lh "$NEW_NAME"
 
+      # ========== 引导冒烟测试 (QEMU) ==========
+      # 编译绿灯不代表能引导: 2026-12-14 的固件编译成功, 但用户反馈无法引导。
+      # 这里在发布之前真机(虚拟)引导一遍, 240 秒内没出现 OpenWrt 登录提示就直接判失败,
+      # 不让"编得出来但起不来"的固件流到 release。
+      - name: Boot test firmware (QEMU smoke test)
+        run: |
+          echo "=== 固件引导冒烟测试 ==="
+          if ! command -v qemu-system-x86_64 >/dev/null 2>&1; then
+            sudo apt-get update -qq || true
+            sudo apt-get install -y -q qemu-system-x86 || {
+              echo "::warning::qemu 装不上, 跳过引导测试"; exit 0; }
+          fi
+          FW_DIR=$(find bin/targets -maxdepth 2 -type d 2>/dev/null | while read d; do
+            if ls "$d"/*efi.img.gz 2>/dev/null | grep -q .; then echo "$d"; fi
+          done | head -1)
+          [ -n "$FW_DIR" ] || { echo "::warning::找不到固件, 跳过引导测试"; exit 0; }
+          cd "$FW_DIR"
+          IMG_GZ=$(ls -t *efi.img.gz 2>/dev/null | grep -v "^Z-ImmWrt" | head -1)
+          [ -n "$IMG_GZ" ] || IMG_GZ=$(ls -t *efi.img.gz | head -1)
+          cp "$IMG_GZ" /tmp/fw.img.gz
+          gunzip -f /tmp/fw.img.gz
+          set +e
+          timeout -s KILL 240 qemu-system-x86_64 \
+            -nographic -no-reboot -m 512 -smp 2 \
+            -drive file=/tmp/fw.img,format=raw,if=ide \
+            -netdev user,id=n0 -device virtio-net-pci,netdev=n0 \
+            > /tmp/serial.log 2>&1
+          set -e
+          echo "--- 串口日志尾部 ---"
+          tail -40 /tmp/serial.log
+          if grep -q "Please press Enter to activate this console" /tmp/serial.log; then
+            echo "✅ 引导成功, 固件可用"
+          elif grep -qiE "VFS: Unable to mount root fs|Kernel panic|not syncing" /tmp/serial.log; then
+            echo "::error::引导失败: 内核报错, 不发布这个固件"
+            exit 1
+          else
+            echo "::error::引导失败: 240 秒内没有出现 OpenWrt 登录提示, 不发布这个固件"
+            exit 1
+          fi
+
       # ========== Cleanup previous failed tag (if any) ==========
       - name: Cleanup previous tag
         run: |

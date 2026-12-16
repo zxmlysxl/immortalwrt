@@ -442,26 +442,37 @@ jobs:
 
       - name: Restore cache
         uses: actions/cache@v4
+        continue-on-error: true
         with:
           path: |
             ${{ github.workspace }}/.ccache
             ${{ github.workspace }}/.go_mod_cache
             ${{ github.workspace }}/.go_gocache
             ./staging_dir
-            ./build_dir
-          key: immwrt-${{ runner.os }}-${{ hashFiles('.config') }}
+            ./build_dir/host
+            ./build_dir/hostpkg
+            ./build_dir/toolchain-*
+          key: immwrt-${{ runner.os }}-${{ hashFiles('.config') }}-${{ github.run_id }}
           restore-keys: |
-            immwrt-${{ runner.os }}-
+            immwrt-${{ runner.os }}-${{ hashFiles('.config') }}-
 
-      # ========== Compile firmware ==========
+      # ========== Build diagnostics ==========
+      # 2026-12-15/16 连续两次编译被 GitHub 在 ~5.5 小时后强杀(日志停在 npm install
+      # 中途, step 没有 conclusion), 怀疑 runner 磁盘/内存打满导致进程被拖死。
+      # 把磁盘/内存/各目录体积打出来, 下次失败时能一眼看出是不是磁盘问题。
+      - name: Build diagnostics
+        run: |
+          echo "=== nproc: $(nproc) ==="
+          free -h | head -3
+          echo "=== df -h ==="
+          df -h / /home/runner/work 2>/dev/null || df -h /
+          echo "=== du -sh ==="
+          du -sh staging_dir build_dir build_dir/* .ccache dl 2>/dev/null | sort -h | tail -25 || true
 
-      - name: Compile firmware
+      # ========== Compile firmware (phase 1: host tools + toolchain) ==========
+      - name: Compile firmware phase 1 - host tools and toolchain
         id: compile
         run: |
-          # 剔除针对旧 gdb 版本写死上下文的补丁（gdb 源码树里已含修复或上下文已漂移）。
-          # 2026-12-10: 上游把 gdb 升到 18.1，其自带的 zlib 已移除 TARGET_OS_MAC，
-          # 130 补丁（针对 16.3）在 18.1 上 hunk FAILED，直接炸掉 toolchain。
-          # 这里按"当前版本 + 上下文"双条件动态剔除，不再写死版本号。
           for p in toolchain/gdb/patches/*.patch; do
             [ -f "$p" ] || continue
             # 提取补丁中针对 zlib/zutil.h 的 hunk 上下文行
@@ -498,10 +509,48 @@ jobs:
             fi
           done
           mkdir -p ${{ github.workspace }}/.ccache ${{ github.workspace }}/.go_mod_cache ${{ github.workspace }}/.go_gocache
-          echo "=== Compiling firmware (x86_64 EFI, ccache enabled) ==="
+          echo "=== Phase 1: host tools + toolchain (ccache enabled) ==="
           echo "=== ccache stats before: ==="
           ccache -s || true
-          make -j$(nproc) V=s 2>&1 | tee build.log
+          # 第一阶段只编 host 工具链 + 交叉工具链。这部分最贵(gcc/rust/python/node 都在这),
+          # 编完立刻存缓存; 之后就算被 GitHub 强杀, 下次也能直接复用, 不用从头再来。
+          make -j$(nproc) tools/install toolchain/install 2>&1 | tee build-p1.log
+          BUILD_STATUS=${PIPESTATUS[0]}
+          if [ $BUILD_STATUS -ne 0 ]; then
+            echo "=== Phase 1 failed, last 50 lines: ==="
+            tail -50 build-p1.log
+            echo "::notice::Phase 1 (tools/toolchain) failed with exit code $BUILD_STATUS"
+            exit 1
+          fi
+          echo "=== Phase 1 done, toolchain staged ==="
+          df -h / | tail -1
+          du -sh staging_dir build_dir 2>/dev/null || true
+
+      # ========== Save cache after phase 1 (toolchain) ==========
+      # 关键: 缓存在 phase 1 之后立刻写, 而不是等整个固件编完。
+      # 之前缓存在最后一步才写, 编译中途被 GitHub 强杀就等于白干, 于是每次都重编 5 小时。
+      # key 带 run_id: 老的 key 是固定的, cache 一旦存在后续 save 会被静默跳过,
+      # 缓存永远停在 2026-12-11 那份 16GB 旧档, 进度一点都存不下来。
+      - name: Save cache phase 1 - toolchain
+        if: always()
+        uses: actions/cache@v4
+        continue-on-error: true
+        with:
+          path: |
+            ${{ github.workspace }}/.ccache
+            ${{ github.workspace }}/.go_mod_cache
+            ${{ github.workspace }}/.go_gocache
+            ./staging_dir
+            ./build_dir/host
+            ./build_dir/hostpkg
+            ./build_dir/toolchain-*
+          key: immwrt-${{ runner.os }}-${{ hashFiles('.config') }}-${{ github.run_id }}-p1
+
+      # ========== Compile firmware (phase 2: packages + image) ==========
+      - name: Compile firmware phase 2 - packages and image
+        run: |
+          echo "=== Phase 2: packages + image ==="
+          make -j$(nproc) 2>&1 | tee build.log
           BUILD_STATUS=${PIPESTATUS[0]}
           if [ $BUILD_STATUS -ne 0 ]; then
             # 解析出失败的包(feed 上游偶尔会锁到"tag 存在但 release 资产为空"的
@@ -529,7 +578,7 @@ jobs:
               done
               make defconfig
               echo "=== Retry after dropping broken packages ==="
-              make -j$(nproc) V=s 2>&1 | tee -a build.log
+              make -j$(nproc) 2>&1 | tee -a build.log
               BUILD_STATUS=${PIPESTATUS[0]}
             fi
           fi
@@ -545,19 +594,23 @@ jobs:
           echo "✅ Build complete"
           echo "=== ccache stats after: ==="
           ccache -s || true
+          df -h / | tail -1
 
-      # ========== Save cache (always run to preserve build progress) ==========
-      - name: Save cache
+      # ========== Save cache (final) ==========
+      - name: Save cache (final)
         if: always()
         uses: actions/cache@v4
+        continue-on-error: true
         with:
           path: |
             ${{ github.workspace }}/.ccache
             ${{ github.workspace }}/.go_mod_cache
             ${{ github.workspace }}/.go_gocache
             ./staging_dir
-            ./build_dir
-          key: immwrt-${{ runner.os }}-${{ hashFiles('.config') }}
+            ./build_dir/host
+            ./build_dir/hostpkg
+            ./build_dir/toolchain-*
+          key: immwrt-${{ runner.os }}-${{ hashFiles('.config') }}-${{ github.run_id }}-final
 
       # ========== Collect apk packages (CONFIG_USE_APK=y) ==========
       # ========== Collect apk packages (CONFIG_USE_APK=y) ==========
@@ -770,7 +823,7 @@ jobs:
   # ========== Auto-retry on failure ==========
   retry:
     needs: build
-    if: failure() && inputs.retry_count < 1
+    if: failure() && inputs.retry_count < 3
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository

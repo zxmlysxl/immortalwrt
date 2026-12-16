@@ -1,0 +1,12 @@
+name: runner probe
+on: workflow_dispatch
+jobs:
+  probe:
+    runs-on: ubuntu-latest-8-cores
+    timeout-minutes: 5
+    steps:
+      - run: |
+          echo "nproc=$(nproc)"
+          free -g | head -2
+          df -h / | tail -1
+          df -h /mnt | tail -1

@@ -287,6 +287,22 @@ jobs:
           ./scripts/feeds install -a
           ./scripts/feeds install -a -p zuoxm -f 2>/dev/null || true
 
+      # ========== Patch plugins for upstream API drift ==========
+      # 2026-12-17: 新固件里 wechatpush / lucky 报 JS 与 base 配置错误, 但版本号和
+      # 老设备一模一样 —— 因为上游改了代码没升版本号:
+      #  1) luci-base 26.322 -> 26.349 把 hosts 换成 Hosts 实例, 插件还按普通对象用
+      #     -> "hosts.getMACHints is not a function"
+      #  2) luci-app-lucky 2026-12-12 换了新的 base 读取逻辑, 要求配置 0600,
+      #     但 Lucky 核心 3.5.0 固定写 0666 -> 读不到 base 配置
+      # 补丁脚本随仓库走, 不受 feed 自动同步覆盖影响。
+      - name: Patch plugins for upstream API drift
+        run: |
+          echo "=== Patching plugins for upstream API drift ==="
+          python3 .github/workflows/scripts/patch-plugin-compat.py || true
+          echo "=== verify patch landed ==="
+          grep -c "__wcpHostHints" feeds/zuoxm/luci-app-wechatpush/htdocs/luci-static/resources/view/wechatpush/config.js || true
+          grep -c "root_managed(st, lax)" feeds/zuoxm/lucky/luci-app-lucky/root/usr/lib/lua/luci/lucky_core.lua || true
+
       # ========== Install required tools ==========
       # ========== 保证 rust 工具链可下载 ==========
       # feeds/packages/lang/rust 从源码构建 host rustc, 需要从

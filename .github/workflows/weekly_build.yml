@@ -302,6 +302,10 @@ jobs:
           echo "=== verify patch landed ==="
           grep -c "__wcpHostHints" feeds/zuoxm/luci-app-wechatpush/htdocs/luci-static/resources/view/wechatpush/config.js || true
           grep -c "root_managed(st, lax)" feeds/zuoxm/lucky/luci-app-lucky/root/usr/lib/lua/luci/lucky_core.lua || true
+          # 2026-12-17: 机场订阅"信息行"排除(防 include-all 组吸走假节点, GitHub 下载 10KB/s 根因).
+          # 补丁登记在 packages 仓库 scripts/local_patches/(openclash-sub-info-exclude),
+          # 同步后由 apply_local_patches.py 幂等重打; 这里只校验是否落地.
+          grep -c "剩余流量" feeds/zuoxm/luci-app-openclash/root/etc/openclash/custom/openclash_custom_overwrite.sh || true
 
       # ========== Install required tools ==========
       # ========== 保证 rust 工具链可下载 ==========

@@ -27,11 +27,20 @@ import os
 import re
 import sys
 
-WECHAT_JS = ("feeds/zuoxm/luci-app-wechatpush/htdocs/luci-static/resources/"
-             "view/wechatpush/config.js")
+# wechatpush 有普通版和 pro 版两个包, 代码模式一样(都用 luci-rpc getHostHints
+# 的普通对象喂给新版 luci 的 tools/firewall.js), 所以两个都打补丁, 哪个被选中都能用。
+WECHAT_JS_LIST = [
+    ("feeds/zuoxm/luci-app-wechatpush-pro/htdocs/luci-static/resources/"
+     "view/wechatpush-pro/config.js", "luci-app-wechatpush-pro"),
+    ("feeds/zuoxm/luci-app-wechatpush/htdocs/luci-static/resources/"
+     "view/wechatpush/config.js", "luci-app-wechatpush"),
+]
 LUCKY_LUA = ("feeds/zuoxm/lucky/luci-app-lucky/root/usr/lib/lua/luci/"
              "lucky_core.lua")
-WECHAT_MK = "feeds/zuoxm/luci-app-wechatpush/Makefile"
+WECHAT_MK_LIST = [
+    ("feeds/zuoxm/luci-app-wechatpush-pro/Makefile", "luci-app-wechatpush-pro"),
+    ("feeds/zuoxm/luci-app-wechatpush/Makefile", "luci-app-wechatpush"),
+]
 LUCKY_MK = "feeds/zuoxm/lucky/luci-app-lucky/Makefile"
 
 SHIM = (
@@ -110,40 +119,39 @@ def bump_release(path, label):
 def main():
     ok = True
 
-    # ---- wechatpush: hosts 兼容垫片 ----
-    if not os.path.isfile(WECHAT_JS):
-        print("!! wechatpush: %s 不存在, 跳过" % WECHAT_JS)
-        ok = False
-    else:
-        text = read(WECHAT_JS)
+    # ---- wechatpush(-pro): hosts 兼容垫片 ----
+    for path, label in WECHAT_JS_LIST:
+        if not os.path.isfile(path):
+            print(".. %s: %s 不存在, 跳过" % (label, path))
+            continue
+        text = read(path)
         if "__wcpHostHints" in text:
-            print("✅ wechatpush: 已打过垫片, 跳过")
+            print("✅ %s: 已打过垫片, 跳过" % label)
+            continue
+        # 新版(压缩过)是 "var hosts=data[0],", 旧版(未压缩)是 "var hosts = data[0],",
+        # 用正则兼容两种写法。
+        m = re.search(r"var hosts(\s*)=(\s*)data\[0\]", text)
+        if not m:
+            print("!! %s: 找不到 'var hosts = data[0]' 锚点, 跳过" % label)
+            ok = False
+            continue
+        # 先替换 hosts 引用(用原始偏移), 再插入垫片, 否则插入会挪动偏移量
+        text = (text[:m.start()] + "var hosts" + m.group(1) + "="
+                + m.group(2) + "__wcpHostHints(data[0])"
+                + text[m.end():])
+        anchor = "'use strict';"
+        if anchor in text:
+            text = text.replace(anchor, anchor + SHIM, 1)
         else:
-            # 新版(压缩过)是 "var hosts=data[0],", 旧版(未压缩)是 "var hosts = data[0],",
-            # 用正则兼容两种写法。
-            m = re.search(r"var hosts(\s*)=(\s*)data\[0\]", text)
-            if not m:
-                print("!! wechatpush: 找不到 'var hosts = data[0]' 锚点, 跳过")
+            alt = "return view.extend("
+            if alt not in text:
+                print("!! %s: 找不到 'use strict;' 与 'return view.extend(' 锚点, 跳过"
+                      % label)
                 ok = False
-            else:
-                # 先替换 hosts 引用(用原始偏移), 再插入垫片, 否则插入会挪动偏移量
-                text = (text[:m.start()] + "var hosts" + m.group(1) + "="
-                        + m.group(2) + "__wcpHostHints(data[0])"
-                        + text[m.end():])
-                anchor = "'use strict';"
-                if anchor in text:
-                    text = text.replace(anchor, anchor + SHIM, 1)
-                else:
-                    alt = "return view.extend("
-                    if alt not in text:
-                        print("!! wechatpush: 找不到 'use strict;' 与 'return view.extend(' 锚点, 跳过")
-                        ok = False
-                        text = None
-                    else:
-                        text = text.replace(alt, SHIM + alt, 1)
-                if text is not None:
-                    write(WECHAT_JS, text)
-                    print("✅ wechatpush: hosts 兼容垫片已注入 (%s)" % WECHAT_JS)
+                continue
+            text = text.replace(alt, SHIM + alt, 1)
+        write(path, text)
+        print("✅ %s: hosts 兼容垫片已注入 (%s)" % (label, path))
 
     # ---- lucky: 放宽 base 配置权限检查 ----
     if not os.path.isfile(LUCKY_LUA):
@@ -164,7 +172,9 @@ def main():
             print("✅ lucky: base 配置权限检查已放宽 (%s)" % LUCKY_LUA)
 
     # ---- 版本号 +1, 让"同版本不同内容"不再发生 ----
-    bump_release(WECHAT_MK, "luci-app-wechatpush")
+    for path, label in WECHAT_MK_LIST:
+        if os.path.isfile(path):
+            bump_release(path, label)
     bump_release(LUCKY_MK, "luci-app-lucky")
 
     return 0 if ok else 0  # 不阻断编译, 只告警

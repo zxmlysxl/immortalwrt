@@ -95,6 +95,16 @@ def write(path, text):
         fh.write(text)
 
 
+# 打过补丁后的包版本下限。与 zxm_immortalwrt_packages 里
+# scripts/local_patches/* 的规则保持一致: 上游没升过就抬到下限, 上游自己升得更高
+# 就跟随上游(不会每次同步都无脑 +1 造成版本号乱涨)。
+PKG_RELEASE_MIN = {
+    "luci-app-wechatpush-pro": 2,
+    "luci-app-wechatpush": 1,
+    "luci-app-lucky": 32,
+}
+
+
 def bump_release(path, label):
     if not os.path.isfile(path):
         print("!! %s: %s 不存在, 跳过" % (label, path))
@@ -105,14 +115,13 @@ def bump_release(path, label):
         print("!! %s: 没找到 PKG_RELEASE" % label)
         return False
     cur = m.group(1).strip()
-    try:
-        nxt = str(int(cur) + 1) if cur else "1"
-    except ValueError:
-        print("!! %s: PKG_RELEASE=%r 不是数字" % (label, cur))
-        return False
-    text = text[:m.start(1)] + nxt + text[m.end(1):]
+    floor = PKG_RELEASE_MIN.get(label, 1)
+    if cur.isdigit() and int(cur) >= floor:
+        print("✅ %s: PKG_RELEASE 已是 %s (下限 %d), 不动" % (label, cur, floor))
+        return True
+    text = text[:m.start(1)] + str(floor) + text[m.end(1):]
     write(path, text)
-    print("✅ %s: PKG_RELEASE %r -> %s" % (label, cur, nxt))
+    print("✅ %s: PKG_RELEASE %r -> %d" % (label, cur, floor))
     return True
 
 

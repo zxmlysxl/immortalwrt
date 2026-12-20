@@ -594,6 +594,9 @@ jobs:
       - name: Compile firmware phase 2 - packages and image
         run: |
           echo "=== Phase 2: packages + image ==="
+          # defconfig 重解析 Kconfig（递归依赖告警不影响退出码，可安全重复执行），
+          # 让 .config 与当前 feeds 状态一致，避免 stale 符号/架构配置导致 target/linux 编译失败
+          make defconfig
           make -j$(nproc) 2>&1 | tee build.log
           BUILD_STATUS=${PIPESTATUS[0]}
           if [ $BUILD_STATUS -ne 0 ]; then

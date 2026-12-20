@@ -368,6 +368,10 @@ jobs:
           echo "=== Copying overlay files ==="
           mkdir -p files/etc
           echo "Z-ImmortalWrt $(date +"%Y%m%d%H%I") by zuoxm | R$(date +%y.%m.%d)" > files/etc/compile_info
+          # 2026-12-20 zuoxm: 开机默认启用 BBR (内核若无 bbr 则由 sysctl -e 静默跳过)
+          mkdir -p files/etc/sysctl.d
+          printf '%s\n' 'net.ipv4.tcp_congestion_control = bbr' 'net.core.default_qdisc = fq' > files/etc/sysctl.d/99-bbr.conf
+          grep -q 'tcp_congestion_control' files/etc/sysctl.d/99-bbr.conf && echo "BBR sysctl ready"
           echo "✅ Overlay files ready"
 
       # ========== Copy .config ==========
@@ -382,6 +386,26 @@ jobs:
           fi
 
       # ========== Configure build ==========
+      # ========== Enable BBR congestion control ==========
+      # 2026-12-20 zuoxm: 内核默认不带 BBR。cubic 一遇丢包就砍窗口,
+      # 全流量代理 + 千兆宽带下速度忽高忽低、延迟被顶高。
+      # BBR 按 带宽 x RTT 估算发送速率, 丢包不退让:
+      #   - TCP 类节点 (vless/reality/ws/ss) 的 下载方向 明显更稳
+      #   - hysteria2 等 UDP/QUIC 节点走自己的拥塞控制, 不受影响
+      # CONFIG_NET_SCH_FQ 提供 pacing, 与 BBR 配套。
+      # 上游 sync 之后再改, 避免被 merge 覆盖。
+      - name: Enable BBR congestion control
+        run: |
+          echo "=== Enabling BBR ==="
+          KCFG="target/linux/generic/config-6.18"
+          if [ ! -f "$KCFG" ]; then echo "kernel config not found: $KCFG"; exit 1; fi
+          sed -i 's/^# CONFIG_TCP_CONG_BBR is not set$/CONFIG_TCP_CONG_BBR=y/' "$KCFG"
+          sed -i 's/^# CONFIG_NET_SCH_FQ is not set$/CONFIG_NET_SCH_FQ=y/' "$KCFG"
+          if ! grep -q '^CONFIG_TCP_CONG_BBR=y' "$KCFG"; then echo "CONFIG_TCP_CONG_BBR 注入失败"; exit 1; fi
+          if ! grep -q '^CONFIG_NET_SCH_FQ=y' "$KCFG"; then echo "CONFIG_NET_SCH_FQ 注入失败"; exit 1; fi
+          echo "BBR 已启用:"
+          grep -E '^CONFIG_(TCP_CONG_BBR|NET_SCH_FQ)=' "$KCFG"
+
       - name: Configure build
         run: |
           # 使用 make defconfig 而非 make oldconfig：

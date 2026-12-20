@@ -81,6 +81,12 @@ jobs:
           rm -f target/linux/generic/backport-6.18/943-*.patch
           rm -f target/linux/generic/backport-6.18/944-*.patch
           rm -f target/linux/generic/backport-6.18/946-*.patch
+          # backport-6.18: 856-01 (adds xhci link_inactive flag) was dropped by
+          # upstream 49bbecd6fe because its hunks fail on kernel 6.18.66+, but
+          # 856-02/856-03 depend on it (link_inactive field) and thus cannot
+          # apply either. Drop them; xhci endpoint-recovery fixes stay out of 6.18.
+          rm -f target/linux/generic/backport-6.18/856-02-v7.3-xhci-prevent-endpoint-recovery-after-roothub-disconnect.patch
+          rm -f target/linux/generic/backport-6.18/856-03-v7.3-xhci-avoid-xhc-endpoint-changes-after-disconnect-or-link-error.patch
           # hack-6.18: realtek PHY patches
           rm -f target/linux/generic/hack-6.18/750-net-phy-realtek-add-rtl8261c-led-support.patch
           # hack-6.18: serial 8250 UPIO_AU duplicate (upstream 6.18.54 already includes it)
@@ -184,6 +190,12 @@ jobs:
           rm -f target/linux/generic/backport-6.18/942-*.patch
           rm -f target/linux/generic/backport-6.18/943-*.patch
           rm -f target/linux/generic/backport-6.18/944-*.patch
+          # backport-6.18: 856-01 (adds xhci link_inactive flag) was dropped by
+          # upstream 49bbecd6fe because its hunks fail on kernel 6.18.66+, but
+          # 856-02/856-03 depend on it (link_inactive field) and thus cannot
+          # apply either. Drop them; xhci endpoint-recovery fixes stay out of 6.18.
+          rm -f target/linux/generic/backport-6.18/856-02-v7.3-xhci-prevent-endpoint-recovery-after-roothub-disconnect.patch
+          rm -f target/linux/generic/backport-6.18/856-03-v7.3-xhci-avoid-xhc-endpoint-changes-after-disconnect-or-link-error.patch
           # hack-6.18: realtek PHY patches
           rm -f target/linux/generic/hack-6.18/750-net-phy-realtek-add-rtl8261c-led-support.patch
           # hack-6.18: serial 8250 UPIO_AU duplicate (upstream 6.18.54 already includes it)

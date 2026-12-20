@@ -595,8 +595,12 @@ jobs:
         run: |
           echo "=== Phase 2: packages + image ==="
           # defconfig 重解析 Kconfig（递归依赖告警不影响退出码，可安全重复执行），
-          # 让 .config 与当前 feeds 状态一致，避免 stale 符号/架构配置导致 target/linux 编译失败
+          # 让 .config 与当前 feeds 状态一致，避免 stale 符号/架构配置导致 target/linux 编译失败。
+          # defconfig 会重置 .config，需写回 Phase 1 已启用的包，保持固件包组成不变。
+          grep -E '^CONFIG_[A-Z_]+=y$' .config > /tmp/phase2-enabled.txt 2>/dev/null || true
           make defconfig
+          grep -E '^(CONFIG_PACKAGE_[A-Za-z0-9._-]+|CONFIG_USE_APK|CONFIG_TARGET_[A-Za-z0-9._-]+)=' /tmp/phase2-enabled.txt | sort -u >> .config 2>/dev/null || true
+          echo "Phase 2 写回 enabled 包数: $(grep -cE '^CONFIG_PACKAGE_' /tmp/phase2-enabled.txt 2>/dev/null)"
           make -j$(nproc) 2>&1 | tee build.log
           BUILD_STATUS=${PIPESTATUS[0]}
           if [ $BUILD_STATUS -ne 0 ]; then

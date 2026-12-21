@@ -580,6 +580,10 @@ jobs:
           if [ $BUILD_STATUS -ne 0 ]; then
             echo "=== Phase 1 failed, last 50 lines: ==="
             tail -50 build-p1.log
+            if grep -qE "ERROR: toolchain/kernel-headers failed to build" build-p1.log; then
+              echo "=== kernel-headers failed, single-thread V=s diagnostic re-run ==="
+              make -j1 toolchain/kernel-headers/compile V=s 2>&1 | tee -a build-p1.log | tail -80 || true
+            fi
             echo "::notice::Phase 1 (tools/toolchain) failed with exit code $BUILD_STATUS"
             exit 1
           fi

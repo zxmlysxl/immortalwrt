@@ -56,11 +56,13 @@ jobs:
         run: |
           echo "=== Cleaning broken patches ==="
           # pending-6.18: all realtek PHY patches (720/721/722/742/743 series)
-          rm -f target/linux/generic/pending-6.18/720-*.patch
-          rm -f target/linux/generic/pending-6.18/721-*.patch
+          rm -f target/linux/generic/pending-6.18/720-*.patch          rm -f target/linux/generic/pending-6.18/721-*.patch
           rm -f target/linux/generic/pending-6.18/722-*.patch
           rm -f target/linux/generic/pending-6.18/742-*.patch
           rm -f target/linux/generic/pending-6.18/743-*.patch
+          # pending-6.18: 795-08 targets net/dsa/tag_mxl862xx_8021q.c which does
+          # not exist in kernel 6.18 (driver is drivers/net/dsa/tag_mxl862xx.c)
+          rm -f target/linux/generic/pending-6.18/795-*.patch
           # backport-6.18: realtek PHY patches (784/788-800/941-944/946 series)
           rm -f target/linux/generic/backport-6.18/784-*.patch
           rm -f target/linux/generic/backport-6.18/788-*.patch
@@ -170,6 +172,9 @@ jobs:
           rm -f target/linux/generic/pending-6.18/722-*.patch
           rm -f target/linux/generic/pending-6.18/742-*.patch
           rm -f target/linux/generic/pending-6.18/743-*.patch
+          # pending-6.18: 795-08 targets net/dsa/tag_mxl862xx_8021q.c which does
+          # not exist in kernel 6.18 (driver is drivers/net/dsa/tag_mxl862xx.c)
+          rm -f target/linux/generic/pending-6.18/795-*.patch
           rm -f target/linux/generic/backport-6.18/784-*.patch
           rm -f target/linux/generic/backport-6.18/788-*.patch
           rm -f target/linux/generic/backport-6.18/789-*.patch
@@ -615,6 +620,13 @@ jobs:
           echo "Phase 2 写回 enabled 包数: $(grep -cE '^CONFIG_PACKAGE_' /tmp/phase2-enabled.txt 2>/dev/null)"
           make -j$(nproc) 2>&1 | tee build.log
           BUILD_STATUS=${PIPESTATUS[0]}
+          if [ $BUILD_STATUS -ne 0 ] && grep -qE "ERROR: target/linux failed to build" build.log; then
+            # target/linux failure without V=s only prints 'ERROR: target/linux failed to build'.
+            # Re-run target/linux alone, serially with V=s, to surface the real error
+            # (which patch / which compile error) without touching packages.
+            echo "=== target/linux 失败, 单线程 V=s 诊断重跑 ==="
+            make -j1 target/linux/compile V=s 2>&1 | tee -a build.log | tail -60 || true
+          fi
           if [ $BUILD_STATUS -ne 0 ]; then
             # 解析出失败的包(feed 上游偶尔会锁到"tag 存在但 release 资产为空"的
             # 版本, 下载必然 404, 整轮固件因此报废)。剔除后增量重试:

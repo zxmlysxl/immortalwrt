@@ -63,6 +63,11 @@ jobs:
           # pending-6.18: 795-08 targets net/dsa/tag_mxl862xx_8021q.c which does
           # not exist in kernel 6.18 (driver is drivers/net/dsa/tag_mxl862xx.c)
           rm -f target/linux/generic/pending-6.18/795-*.patch
+          # pending-6.18: 967 series (yt922x DSA + mediatek PPE offload) context
+          # drifts on kernel 6.18.67 (967-41 mtk_ppe_offload.c 4/6 hunks fail).
+          # Drivers never build on x86; drop the whole series so sync cannot
+          # resurrect a half-applied chain that kills the patch phase.
+          rm -f target/linux/generic/pending-6.18/967-*.patch
           # backport-6.18: realtek PHY patches (784/788-800/941-944/946 series)
           rm -f target/linux/generic/backport-6.18/784-*.patch
           rm -f target/linux/generic/backport-6.18/788-*.patch
@@ -175,6 +180,8 @@ jobs:
           # pending-6.18: 795-08 targets net/dsa/tag_mxl862xx_8021q.c which does
           # not exist in kernel 6.18 (driver is drivers/net/dsa/tag_mxl862xx.c)
           rm -f target/linux/generic/pending-6.18/795-*.patch
+          # 967 series: yt922x PPE context drift on kernel 6.18.67; never builds on x86
+          rm -f target/linux/generic/pending-6.18/967-*.patch
           rm -f target/linux/generic/backport-6.18/784-*.patch
           rm -f target/linux/generic/backport-6.18/788-*.patch
           rm -f target/linux/generic/backport-6.18/789-*.patch

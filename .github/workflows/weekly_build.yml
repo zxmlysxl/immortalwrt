@@ -637,6 +637,11 @@ jobs:
           # 目标平台选项，与 TCP 无关），但 phase1 已写回过一遍，.config 里已有。
           grep -v -E '^CONFIG_TCP_CONG_BBR=' .config > .config.tmp && mv .config.tmp .config
           grep -v -E '^CONFIG_DEFAULT_BBR=' .config > .config.tmp && mv .config.tmp .config
+          # BBR 预设已提交进 target/linux/generic/config-6.18（TCP_CONG_BBR=y +
+          # DEFAULT_BBR=y），生成内核 .config 时 choice 已有解，syncconfig 不再提问。
+          # 双保险：grep -v 删掉 defconfig 可能重新生成的旧值，再追加预设值。
+          grep -v -E '^CONFIG_TCP_CONG_BBR=' .config > .config.tmp && mv .config.tmp .config
+          grep -v -E '^CONFIG_DEFAULT_BBR=' .config > .config.tmp && mv .config.tmp .config
           printf 'CONFIG_TCP_CONG_BBR=y\nCONFIG_DEFAULT_BBR=y\n' >> .config
           # 双保险：yes "" 给所有残留的 syncconfig 交互问题答"保留默认值"（空行=默认），
           # 避免任何新的 (NEW) 符号在非交互 CI 里再次把 make 卡死。

@@ -629,7 +629,18 @@ jobs:
           make defconfig
           grep -E '^(CONFIG_PACKAGE_[A-Za-z0-9._-]+|CONFIG_USE_APK|CONFIG_TARGET_[A-Za-z0-9._-]+)=' /tmp/phase2-enabled.txt | sort -u >> .config 2>/dev/null || true
           echo "Phase 2 写回 enabled 包数: $(grep -cE '^CONFIG_PACKAGE_' /tmp/phase2-enabled.txt 2>/dev/null)"
-          make -j$(nproc) 2>&1 | tee build.log
+          # Kernel 6.18.67 把 TCP_CONG_BBR 标成 "(NEW)"，make world 的 syncconfig 在
+          # 非交互 shell 里遇到 choice "Default TCP congestion control" 会死等
+          # stdin（CI 里 stdin 是 /dev/null → 直接 EOF 崩掉）。写回默认 bbr 预设值，
+          # 消除该交互项。BBR 是本次固件的核心需求，必须保持 y。
+          # 注意：这里 grep -v 会同时删掉 phase1 捕获里的 CONFIG_TARGET_* 行（那些是
+          # 目标平台选项，与 TCP 无关），但 phase1 已写回过一遍，.config 里已有。
+          grep -v -E '^CONFIG_TCP_CONG_BBR=' .config > .config.tmp && mv .config.tmp .config
+          grep -v -E '^CONFIG_DEFAULT_BBR=' .config > .config.tmp && mv .config.tmp .config
+          printf 'CONFIG_TCP_CONG_BBR=y\nCONFIG_DEFAULT_BBR=y\n' >> .config
+          # 双保险：yes "" 给所有残留的 syncconfig 交互问题答"保留默认值"（空行=默认），
+          # 避免任何新的 (NEW) 符号在非交互 CI 里再次把 make 卡死。
+          yes "" | make -j$(nproc) 2>&1 | tee build.log
           BUILD_STATUS=${PIPESTATUS[0]}
           if [ $BUILD_STATUS -ne 0 ] && grep -qE "ERROR: target/linux failed to build" build.log; then
             # target/linux failure without V=s only prints 'ERROR: target/linux failed to build'.

@@ -99,7 +99,7 @@ def write(path, text):
 # scripts/local_patches/* 的规则保持一致: 上游没升过就抬到下限, 上游自己升得更高
 # 就跟随上游(不会每次同步都无脑 +1 造成版本号乱涨)。
 PKG_RELEASE_MIN = {
-    "luci-app-wechatpush-pro": 2,
+    "luci-app-wechatpush-pro": 3,
     "luci-app-wechatpush": 1,
     "luci-app-lucky": 32,
 }
@@ -148,17 +148,28 @@ def main():
         text = (text[:m.start()] + "var hosts" + m.group(1) + "="
                 + m.group(2) + "__wcpHostHints(data[0])"
                 + text[m.end():])
-        anchor = "'use strict';"
-        if anchor in text:
-            text = text.replace(anchor, anchor + SHIM, 1)
+        # 把 shim 插到 require 段(最后一个 'require xxx' / 'tools.xxx' 行)之后:
+        # 插到 'use strict'; 同行会让 LuCI 的 require 扫描器提前 break,
+        # 导致 rpc/fs 等模块未加载 (即 "ReferenceError: rpc is not defined").
+        lines = text.split('\n')
+        req_end = None
+        for i, l in enumerate(lines):
+            if l.startswith("'require ") or l.startswith("'tools."):
+                req_end = i
+        if req_end is not None:
+            lines.insert(req_end + 1, SHIM)
+            text = '\n'.join(lines)
         else:
-            alt = "return view.extend("
-            if alt not in text:
-                print("!! %s: 找不到 'use strict;' 与 'return view.extend(' 锚点, 跳过"
-                      % label)
-                ok = False
-                continue
-            text = text.replace(alt, SHIM + alt, 1)
+            anchor = "'use strict';"
+            if anchor in text:
+                text = text.replace(anchor, anchor + "\n" + SHIM, 1)
+            else:
+                alt = "return view.extend("
+                if alt not in text:
+                    print("!! %s: 找不到 require 段 / 'use strict;' 锚点, 跳过" % label)
+                    ok = False
+                    continue
+                text = text.replace(alt, SHIM + alt, 1)
         write(path, text)
         print("✅ %s: hosts 兼容垫片已注入 (%s)" % (label, path))
 

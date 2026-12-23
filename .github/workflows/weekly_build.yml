@@ -167,6 +167,25 @@ jobs:
                   ;;
               esac
             done
+            # 2026-12-24: package/system/apk 必须整目录锁 ours, 不能用上游的。
+            # 原因: 上游把 apk 升到 3.0.10 (源码 ad83904, libuclient 后端) 并新增
+            # 0101-io-add-support-for-libuclient-io_url.patch; 而本地的
+            # 0011-genhelp-reproducible-gzip.patch 是针对 3.0.5 写的
+            # (gzip -%d -> gzip -n%d)。3.0.10 的 genhelp.lua 里上游自己已经有了
+            # gzip -n%d, 于是合并后残留的 0011 变成 "Reversed (or previously
+            # applied)" -> patch 打不上 -> package/system/apk [host] 编译失败。
+            # (run 51294980684 / 51325308032 / 51339173413 / 51351678295 四次连续失败)
+            # 本固件固定用已验证能编译的 3.0.5 组合: 整目录回 ours, 并删掉上游新增文件。
+            git ls-tree -r --name-only HEAD package/system/apk/ > /tmp/apk_ours.txt
+            git checkout HEAD -- package/system/apk/ 2>/dev/null || true
+            git ls-tree -r --name-only upstream/master package/system/apk/ > /tmp/apk_up.txt
+            while read -r af; do
+              grep -qx "$af" /tmp/apk_ours.txt || rm -f "$af"
+            done < /tmp/apk_up.txt
+            git add -A package/system/apk/ 2>/dev/null || true
+            echo "=== package/system/apk 锁定为 ours (apk 3.0.5 + 0011) ==="
+            grep -E '^(PKG_VERSION|PKG_SOURCE_VERSION)' package/system/apk/Makefile || true
+            ls package/system/apk/patches/
             git commit -m "chore: merge upstream master" --allow-empty
           }
           echo "=== Sync complete ==="
@@ -699,6 +718,13 @@ jobs:
           if [ $BUILD_STATUS -ne 0 ]; then
             echo "=== Build failed, last 50 lines: ==="
             tail -50 build.log
+            # host-compile 失败 (如 package/system/apk): make 只报 'ERROR: ... [host] failed to build',
+            # 真正的编译错误被并行 make 吞掉了。单线程 V=s 重跑失败的 host 包拿到完整日志。
+            HOST_FAILS=$(grep -oE "ERROR: [^ ]+ \[host\] failed to build" build.log | sed 's|ERROR: ||; s| \[host\] failed to build||' | sort -u)
+            for hf in $HOST_FAILS; do
+              echo "=== 诊断 $hf [host] 失败, 单线程 V=s 重跑 ==="
+              make -j1 "$hf/host-compile" V=s 2>&1 | tee -a build.log | tail -80 || true
+            done
             if grep -qE '[c]url: [(]22[)]|Download failed|failed to build|Hash Sum mismatch' build.log; then
               echo '::notice::Build failed on a download/package error - retrying will not help, failing fast'
             fi

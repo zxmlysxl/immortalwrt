@@ -260,6 +260,17 @@ ifneq ($(CONFIG_USE_APK),)
 	mkdir -p $(1)/etc/apk/repositories.d
 	$(call FeedSourcesAppendAPK,$(1)/etc/apk/repositories.d/distfeeds.list)
 	$(VERSION_SED_SCRIPT) $(1)/etc/apk/repositories.d/distfeeds.list
+	# 官方 apk 源在佐罗侧不通(I/O error), 全部改指 877955.xyz 本地镜像
+	# (只存索引+按需补包, 省磁盘)。若官方源恢复可用, 删掉下面 4 行即可。
+	# %V/%v/%C/%c 已由 VERSION_SED_SCRIPT 展开为具体值(26.349/x86_64 等), 此处直接字面量匹配
+	# (CI 实际 .config: %U 展开后路径里不会出现 % 占位符; 保险再兜底删一遍)
+	if grep -v '^#' $(1)/etc/apk/repositories.d/distfeeds.list 2>/dev/null | grep -q '^https://'; then \
+		sed -i -e 's|^%U|https://www.877955.xyz/files/snapshots/|g' \
+		-e 's|https://github.com/zxmlysxl/immortalwrt/|https://www.877955.xyz/files/snapshots/|g' \
+		-e 's|https://downloads.immortalwrt.org/|https://www.877955.xyz/files/snapshots/|g' \
+		-e 's|^https://[^/ ]*/[^/ ]*/immortalwrt[^ ]*/|https://www.877955.xyz/files/snapshots/|' \
+		$(1)/etc/apk/repositories.d/distfeeds.list; \
+	fi
 
 	rm -f $(1)/etc/uci-defaults/13_fix-group-user
 	rm -f $(1)/sbin/pkg_check

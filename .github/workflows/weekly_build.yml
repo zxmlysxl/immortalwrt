@@ -650,8 +650,15 @@ jobs:
           # BBR 预设已提交进 target/linux/generic/config-6.18（TCP_CONG_BBR=y +
           # DEFAULT_BBR=y + NET_SCH_FQ=y），生成内核 .config 时 choice 已有解，
           # syncconfig 不再提问。defconfig 之后内核符号仍会保留在 .config，无需再写。
+          # 2026-12-23: 之前写成 yes "" | make ... | tee build.log 却取
+          # ${PIPESTATUS[0]} —— 那是 yes 的退出码, 不是 make 的。
+          # make 正常结束后 yes 收到 SIGPIPE 退出 141, 于是 BUILD_STATUS=141,
+          # 一个完全成功的编译被当成失败 (run 51199258482 编译 4 小时全绿,
+          # 最后一步 package/index json_overview_image_info checksum 正常跑完,
+          # 却因为这个取错位置的退出码而 exit 1)。
+          # 现在 make 是管道第二个命令, 退出码在 PIPESTATUS[1]。
           yes "" | make -j$(nproc) 2>&1 | tee build.log
-          BUILD_STATUS=${PIPESTATUS[0]}
+          BUILD_STATUS=${PIPESTATUS[1]}
           if [ $BUILD_STATUS -ne 0 ] && grep -qE "ERROR: target/linux failed to build" build.log; then
             # target/linux failure without V=s only prints 'ERROR: target/linux failed to build'.
             # Re-run target/linux alone, serially with V=s, to surface the real error

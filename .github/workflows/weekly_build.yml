@@ -167,25 +167,50 @@ jobs:
                   ;;
               esac
             done
-            # 2026-12-24: package/system/apk 必须整目录锁 ours, 不能用上游的。
-            # 原因: 上游把 apk 升到 3.0.10 (源码 ad83904, libuclient 后端) 并新增
-            # 0101-io-add-support-for-libuclient-io_url.patch; 而本地的
-            # 0011-genhelp-reproducible-gzip.patch 是针对 3.0.5 写的
-            # (gzip -%d -> gzip -n%d)。3.0.10 的 genhelp.lua 里上游自己已经有了
-            # gzip -n%d, 于是合并后残留的 0011 变成 "Reversed (or previously
-            # applied)" -> patch 打不上 -> package/system/apk [host] 编译失败。
-            # (run 51294980684 / 51325308032 / 51339173413 / 51351678295 四次连续失败)
-            # 本固件固定用已验证能编译的 3.0.5 组合: 整目录回 ours, 并删掉上游新增文件。
-            git ls-tree -r --name-only HEAD package/system/apk/ > /tmp/apk_ours.txt
-            git checkout HEAD -- package/system/apk/ 2>/dev/null || true
-            git ls-tree -r --name-only upstream/master package/system/apk/ > /tmp/apk_up.txt
-            while read -r af; do
-              grep -qx "$af" /tmp/apk_ours.txt || rm -f "$af"
-            done < /tmp/apk_up.txt
-            git add -A package/system/apk/ 2>/dev/null || true
-            echo "=== package/system/apk 锁定为 ours (apk 3.0.5 + 0011) ==="
+            # ==== 2026-12-24: 包目录一致性锁定 (整目录取 ours) ====
+            # 合并上游时, 目录里"只存在于我们这边"的文件(本地补丁/定制文件)会原样残留,
+            # 而同目录的 Makefile 已被换成上游的新版本 -> 补丁打不上 -> 整包编译失败。
+            # 已踩坑:
+            #   package/system/apk   run 51294980684 等 4 次: 0011 补丁在 apk 3.0.10 上
+            #                          变成 "Reversed (or previously applied)" -> [host] 编译失败
+            #   package/libs/elfutils run 51435572344 / 51449636413: 006 补丁打不上
+            #   package/base-files   我们的 877955.xyz apk 源改写会被上游覆盖掉!
+            # 规则: 只要某个包目录里 ours 有上游没有的文件, 就整目录取 ours
+            # (Makefile + 补丁都用我们这套已验证能编译的), 并删掉上游新增的文件。
+            git ls-tree -r --name-only HEAD | grep -E '^(package|tools|feeds)/' | sort > /tmp/pin_all_ours.txt
+            git ls-tree -r --name-only upstream/master | grep -E '^(package|tools|feeds)/' | sort > /tmp/pin_all_up.txt
+            comm -23 /tmp/pin_all_ours.txt /tmp/pin_all_up.txt > /tmp/pin_extra.txt
+            : > /tmp/pin_dirs.txt
+            while read -r f; do
+              d=$(dirname "$f")
+              # 往上找到最近的、含 Makefile 的包根目录; 到 package/tools/feeds 顶层还没找到
+              # 就放弃这个文件 (绝不能退化成 "." 把整个仓库锁成 ours, 那会丢掉上游所有更新)
+              while [ "$d" != "package" ] && [ "$d" != "tools" ] && [ "$d" != "feeds" ]                     && [ "$d" != "." ] && [ "$d" != "/" ] && [ ! -f "$d/Makefile" ]; do
+                d=$(dirname "$d")
+              done
+              case "$d" in
+                package|tools|feeds|.|/|"") continue ;;
+              esac
+              echo "$d" >> /tmp/pin_dirs.txt
+            done < /tmp/pin_extra.txt
+            sort -u /tmp/pin_dirs.txt -o /tmp/pin_dirs.txt
+            echo "=== 锁定到 ours 的包目录: $(wc -l < /tmp/pin_dirs.txt) 个 ==="
+            cat /tmp/pin_dirs.txt
+            while read -r d; do
+              [ -n "$d" ] || continue
+              [ -d "$d" ] || continue
+              git ls-tree -r --name-only HEAD -- "$d" > /tmp/pin_ours.txt
+              git checkout HEAD -- "$d" 2>/dev/null || true
+              git ls-tree -r --name-only upstream/master -- "$d" > /tmp/pin_up.txt
+              while read -r pf; do
+                grep -qx "$pf" /tmp/pin_ours.txt || rm -f "$pf"
+              done < /tmp/pin_up.txt
+              git add -A "$d" 2>/dev/null || true
+            done < /tmp/pin_dirs.txt
+            echo "=== 锁定完成, 抽查 ==="
             grep -E '^(PKG_VERSION|PKG_SOURCE_VERSION)' package/system/apk/Makefile || true
             ls package/system/apk/patches/
+            grep -c '877955.xyz' package/base-files/Makefile || true
             git commit -m "chore: merge upstream master" --allow-empty
           }
           echo "=== Sync complete ==="
@@ -695,10 +720,15 @@ jobs:
               for p in $BADPKGS; do
                 NAME=${p##*/}
                 echo "--- 剔除 $NAME (源码不可达, 本轮不参与编译) ---"
+                # 诊断: 单线程 V=s 重跑失败的包, 把真正的错误打出来。
+                # 原来并行 make 只留一行 "ERROR: xxx failed to build", 定位不到原因
+                # (run 51435572344 / 51449636413: elfutils 补丁打不上, 日志里看不到)。
+                echo "=== 诊断 $NAME 编译失败, 单线程 V=s 重跑 ==="
+                make -j1 "$p/compile" V=s 2>&1 | tee -a build.log | tail -60 || true
                 # 必需包绝不能被静默剔除：tailscale 被剔除时固件里只剩一个
                 # 没有守护进程的 LuCI 界面 (run 48708361809 就这样"成功"了)。
                 case "$NAME" in
-                  tailscale|luci-app-tailscale|luci-app-harbor-file-pro)
+                  tailscale|luci-app-tailscale|luci-app-harbor-file-pro|elfutils)
                     echo "❌ 必需包 $NAME 构建失败，拒绝剔除: 该固件不完整"
                     echo "::notice::Required package $NAME failed to build - aborting instead of shipping an incomplete firmware"
                     exit 1

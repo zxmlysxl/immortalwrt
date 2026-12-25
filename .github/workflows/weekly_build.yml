@@ -759,10 +759,19 @@ jobs:
                 # 失败信息里的路径是 package/<feed>/<pkg> 形式, 和 make 的真实目标目录
                 # (feeds/<feed>/<子目录>/<pkg>) 对不上, 直接用会报 "No rule to make target"。
                 # 这里按包名在 feeds/ 和 package/ 下真实定位目录。
-                PKG_DIR=$(find feeds package -maxdepth 4 -type d -name "$NAME" 2>/dev/null | head -1)
-                echo "PKG_DIR=$PKG_DIR"
-                if [ -n "$PKG_DIR" ]; then
-                  make -j1 "$PKG_DIR/compile" V=s 2>&1 | tee -a build.log | tail -80 || true
+                # 失败信息里的路径 "package/feeds/packages/zstd" 去掉 "package/" 前缀
+                # 就是 make 的合法目标 "feeds/packages/zstd"。
+                # 之前用 find 去找 feeds/utils/zstd 这种目录名再拼 /compile,
+                # make 会报 "No rule to make target", 于是真正的报错永远看不到
+                # (run 51807642513 就是这样白跑一轮)。
+                if make -j1 "package/$p/compile" V=s 2>&1 | tee -a build.log | tail -80; then
+                  :
+                else
+                  echo "WARN: package/$p/compile 诊断目标无效, 尝试按目录名定位"
+                  PKG_DIR=$(find feeds package -maxdepth 4 -type d -name "$NAME" 2>/dev/null | head -1)
+                  echo "PKG_DIR=$PKG_DIR"
+                  [ -n "$PKG_DIR" ] && make -j1 "$PKG_DIR/compile" V=s 2>&1 | tee -a build.log | tail -80 || true
+                fi
                 else
                   echo "WARN: 找不到 $NAME 的包目录, 跳过 V=s 诊断"
                 fi
@@ -778,6 +787,13 @@ jobs:
                 sed -i "/^CONFIG_PACKAGE_${NAME}=/d" .config
                 case "$NAME" in
                   luci-app-*) sed -i "/^CONFIG_PACKAGE_luci-i18n-${NAME#luci-app-}=/d" .config ;;
+                  zstd)
+                    # zstd 和 libzstd 是同一个 Makefile 里的两个包, 只删 zstd 不够,
+                    # libzstd 仍会被 tar 的 zstd 支持用 DEPENDS 拉回来 -> 白重试一轮。
+                    sed -i "/^CONFIG_PACKAGE_libzstd=/d" .config
+                    sed -i "/^CONFIG_PACKAGE_TAR_ZSTD=/d" .config
+                    echo "# CONFIG_PACKAGE_TAR_ZSTD is not set" >> .config
+                    ;;
                 esac
               done
               make defconfig

@@ -24,7 +24,7 @@
 
 | 方面 | 本仓库的定制 |
 | --- | --- |
-| 目标平台 | 只维护 **x86_64（generic）**，发布 EFI 镜像 |
+| 目标平台 | 只维护 **x86_64（generic）**，发布 EFI 镜像；同时产出标准版与 mini 版 |
 | 插件 | 预装 OpenClash、PassWall2、nikki、Lucky、微信推送、AdGuard Home 等一揽子常用插件 |
 | 内核 | Linux 6.18，启用 **BBR + fq**，改善代理类场景的 TCP 表现 |
 | 包管理 | 使用 **apk**，并接入自建 APK 镜像源，内置签名公钥，开箱可验签升级 |
@@ -44,14 +44,31 @@
 - **常用小工具**：arpbind、watchdog、wolplus、poweroffdevice、statistics、Kucat 主题
 - **Shell**：zsh + oh-my-zsh，登录即显示系统信息（Sysinfo）
 
-### 2. 针对国内网络做了默认优化
+### 2. 标准版与 mini 版
+
+每次构建同时产出两个固件，按需选择：
+
+- **标准版**：`Z-ImmWrt-YYYYMMDD-zuoxm-x86-64-efi.img.gz`，保留全部预装插件。
+- **mini 版**：`Z-ImmWrt-YYYYMMDD-zuoxm-x86-64-efi-mini.img.gz`，去掉以下内容及其独占依赖，体积更小：
+  - WireGuard（`kmod-wireguard`、`wireguard-tools`、`luci-proto-wireguard`）
+  - AdvancedPlus
+  - PassWall2（含 xray-core、sing-box、hysteria、naiveproxy、tuic、shadowsocks/SSR、haproxy 等组件）
+  - AdGuard Home
+  - nikki（含 mihomo）
+  - EasyTier
+  - ZeroTier
+  - WOL+
+
+  OpenClash、Tailscale、Lucky、微信推送 Pro 等仍然保留。**Tailscale 使用的是内置的用户态 WireGuard 实现，只依赖 `kmod-tun`，去掉内核 WireGuard 不影响 Tailscale。**
+
+### 3. 针对国内网络做了默认优化
 
 - 内核启用 **BBR 拥塞控制**与 **fq 队列**，对代理节点、跨境下载更友好。
 - 固件默认主机名 `Z-ImmWrt`，登录 Banner 为定制版本。
 - 中文语言包（`LUCI_LANG_zh_Hans`）已默认启用。
 - 概览页收录了自制「未来概览」视图：农历 + 干支纪年、在线设备与活动连接轮询优化。
 
-### 3. apk 包管理 + 自建源
+### 4. apk 包管理 + 自建源
 
 - 固件采用 **apk**（`CONFIG_USE_APK=y`），不是老的 opkg。
 - 默认软件源中的 `zuoxm` 指向本项目的 APK 镜像：
@@ -68,16 +85,16 @@ apk add <包名>
 apk upgrade
 ```
 
-### 4. 自动构建与发布自检
+### 5. 自动构建与发布自检
 
 工作流都在 `.github/workflows/`：
 
-- **`weekly_build.yml`** —— 构建 x86_64 固件：
+- **`weekly_build.yml`** —— 并行构建 **full + mini** 两个 x86_64 固件：
   - 分两阶段编译（主机工具/工具链 → 软件包/镜像），阶段间缓存，失败时自动重试（最多 3 次，复用缓存）；
   - 自动处理上游 API 漂移：OpenClash 订阅信息行、wechatpush-pro、Lucky 等插件的兼容补丁由 `.github/workflows/scripts/patch-plugin-compat.py` 注入；
   - 发布前用 **QEMU 真实引导一遍**，240 秒内没出现登录提示就不发布；
   - 发布到 GitHub Releases，并同步发布本期插件 `.apk`；
-  - 固件资产命名：`Z-ImmWrt-YYYYMMDD-zuoxm-x86-64-efi.img.gz`，Release 为 `Z-ImmWrt-YYYYMMDD`。
+  - 固件资产命名：标准版 `Z-ImmWrt-YYYYMMDD-zuoxm-x86-64-efi.img.gz`、mini 版 `Z-ImmWrt-YYYYMMDD-zuoxm-x86-64-efi-mini.img.gz`，Release 为 `Z-ImmWrt-YYYYMMDD`。
 - **`daily-sync.yml`** —— 合并上游 `master`；`feeds.conf.default` 冲突时保留本仓库 feed 配置。
 - **`boot_test.yml`** —— 手动对任意 Release 固件做 QEMU 引导冒烟测试。
 - 定时任务由服务器 crontab 触发 `workflow_dispatch`（GitHub 免费版 cron 延迟较大）。
@@ -87,7 +104,8 @@ apk upgrade
 ## 下载与安装
 
 - **固件下载**：[Releases](https://github.com/zxmlysxl/immortalwrt/releases)
-  - 目前发布的是 **x86_64 EFI 镜像**（`.img.gz`），解压后写入硬盘/U 盘并以 UEFI 方式引导。
+  - 每次发布包含**标准版**与 **mini 版**两个 **x86_64 EFI 镜像**（`.img.gz`），解压后写入硬盘/U 盘并以 UEFI 方式引导。
+  - mini 版文件名带 `-mini` 后缀，精简内容见上方「标准版与 mini 版」。
   - 构建流程会计算 SHA256，可在对应的 Actions 运行摘要里查看。
 - **插件包**：[zxm_immortalwrt_packages Releases](https://github.com/zxmlysxl/zxm_immortalwrt_packages/releases)
 
@@ -149,7 +167,8 @@ make -j$(nproc) V=s
 
 说明：
 
-- 仓库已自带 `.config`（x86_64 generic + 上述插件组合）和 `files/` overlay，`make defconfig` 只会补全依赖。
+- 仓库自带 `.config`（标准版）与 `.config.mini`（mini 版），以及 `files/` overlay；`make defconfig` 只会补全依赖。本地编 mini 版先执行 `cp .config.mini .config`。
+- CI 每次并行构建 full 与 mini 两个变体，完成后把两个固件发布到同一条 Release。
 - 但**发布版固件是在 CI 里额外打补丁后编译的**（插件兼容补丁、上游补丁清理、bpf-headers 修复等）。要完全复现发布版，请以 `.github/workflows/weekly_build.yml` 的步骤为准，脚本位于 `.github/workflows/scripts/`。
 - 更通用的构建环境说明可参考上游文档：[Build system setup](https://openwrt.org/docs/guide-developer/build-system/install-buildsystem)。
 

@@ -35,6 +35,12 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 600
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [full, mini]
+    env:
+      BUILD_VARIANT: ${{ matrix.variant }}
 
     steps:
       - name: Checkout repository
@@ -442,10 +448,20 @@ jobs:
           grep -q 'tcp_congestion_control' files/etc/sysctl.d/99-bbr.conf && echo "BBR sysctl ready"
           echo "✅ Overlay files ready"
 
-      # ========== Copy .config ==========
-      - name: Copy .config
+      # ========== Select variant .config ==========
+      - name: Select variant config
         run: |
-          echo "=== Copying .config ==="
+          echo "=== Build variant: $BUILD_VARIANT ==="
+          if [ "$BUILD_VARIANT" = "mini" ]; then
+            if [ ! -f .config.mini ]; then
+              echo "❌ .config.mini not found!"
+              exit 1
+            fi
+            cp -f .config.mini .config
+            echo "✅ Using .config.mini (mini build)"
+          else
+            echo "✅ Using .config (full build)"
+          fi
           if [ -f .config ]; then
             echo "✅ .config ready ($(wc -l < .config) lines)"
           else
@@ -853,10 +869,13 @@ jobs:
             exit 1
           fi
           TARGET_NAME=$(echo "$FIRMAGE_DIR" | sed 's|bin/targets/||' | tr '/' '-')
-          NEW_NAME="Z-ImmWrt-${BUILD_DATE}-zuoxm-${TARGET_NAME}-efi.img.gz"
+          VARIANT_SUFFIX=""
+          [ "$BUILD_VARIANT" = "mini" ] && VARIANT_SUFFIX="-mini"
+          NEW_NAME="Z-ImmWrt-${BUILD_DATE}-zuoxm-${TARGET_NAME}-efi${VARIANT_SUFFIX}.img.gz"
           mv "$FIRMWARE" "$NEW_NAME"
           SIZE=$(du -h "$NEW_NAME" | cut -f1)
           SHA256=$(sha256sum "$NEW_NAME" | cut -d' ' -f1)
+          echo "path=$PWD/$NEW_NAME" >> $GITHUB_OUTPUT
           echo "firmware=$NEW_NAME" >> $GITHUB_OUTPUT
           echo "size=$SIZE" >> $GITHUB_OUTPUT
           echo "sha256=$SHA256" >> $GITHUB_OUTPUT
@@ -904,33 +923,20 @@ jobs:
             exit 1
           fi
 
-      # ========== Cleanup previous failed tag (if any) ==========
-      - name: Cleanup previous tag
-        run: |
-          TAG="Z-ImmWrt-${{ steps.firmware.outputs.build_date }}"
-          if git tag | grep -q "^$TAG$"; then
-            git tag -d "$TAG"
-            git push origin :refs/tags/"$TAG" || true
-            echo "🗑 Removed stale tag: $TAG"
-          else
-            echo "ℹ No stale tag found: $TAG"
-          fi
-
-      # ========== Create release ==========
-      - name: Create release
-        uses: softprops/action-gh-release@v1
+      # ========== Upload firmware artifact ==========
+      # 两个 variant 并行编译, 各自的固件在这里上传为 artifact;
+      # 统一由后面的 release job 创建同一条 Release(避免两个 job 同时建/删 tag 打架)。
+      - name: Upload firmware artifact
+        uses: actions/upload-artifact@v4
         with:
-          tag_name: Z-ImmWrt-${{ steps.firmware.outputs.build_date }}
-          name: Z-ImmWrt-${{ steps.firmware.outputs.build_date }} by zuoxm
-          draft: false
-          prerelease: false
-          files: |
-            bin/targets/*/*/Z-ImmWrt-*.img.gz
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          name: firmware-${{ matrix.variant }}
+          path: bin/targets/*/*/Z-ImmWrt-*.img.gz
+          if-no-files-found: error
+          retention-days: 3
 
       # ========== Summary ==========
       - name: Publish apk to packages repo
+        if: matrix.variant == 'full'
         env:
           GH_TOKEN: ${{ secrets.PKG_REPO_TOKEN }}
           PKG_REPO: zxmlysxl/zxm_immortalwrt_packages
@@ -984,15 +990,55 @@ jobs:
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "| Item | Value |" >> $GITHUB_STEP_SUMMARY
           echo "|------|-------|" >> $GITHUB_STEP_SUMMARY
+          echo "| Variant | ${{ matrix.variant }} |" >> $GITHUB_STEP_SUMMARY
           echo "| Firmware | ${{ steps.firmware.outputs.firmware }} |" >> $GITHUB_STEP_SUMMARY
           echo "| Size | ${{ steps.firmware.outputs.size }} |" >> $GITHUB_STEP_SUMMARY
           echo "| SHA256 | \`${{ steps.firmware.outputs.sha256 }}\` |" >> $GITHUB_STEP_SUMMARY
           echo "| Commit | \`$(git log --oneline -1)\` |" >> $GITHUB_STEP_SUMMARY
           echo "| Retry count | ${{ inputs.retry_count || '0' }} |" >> $GITHUB_STEP_SUMMARY
 
+  # ========== Publish release (after both variants finish) ==========
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download firmware artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: firmware-*
+          path: release-assets
+          merge-multiple: true
+
+      - name: Resolve release tag
+        id: tag
+        run: |
+          ls -lh release-assets
+          TAG_DATE=$(ls release-assets/Z-ImmWrt-*.img.gz | head -1 | sed -E 's|.*Z-ImmWrt-([0-9]{8})-.*|\1|')
+          [ -n "$TAG_DATE" ] || { echo "无法从固件文件名解析日期"; exit 1; }
+          echo "tag_date=$TAG_DATE" >> $GITHUB_OUTPUT
+          echo "TAG=Z-ImmWrt-$TAG_DATE"
+
+      - name: Delete existing release for same tag
+        run: |
+          gh release delete "Z-ImmWrt-${{ steps.tag.outputs.tag_date }}" --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes || true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Create release
+        uses: softprops/action-gh-release@v1
+        with:
+          tag_name: Z-ImmWrt-${{ steps.tag.outputs.tag_date }}
+          name: Z-ImmWrt-${{ steps.tag.outputs.tag_date }} by zuoxm
+          draft: false
+          prerelease: false
+          files: |
+            release-assets/Z-ImmWrt-*.img.gz
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
   # ========== Auto-retry on failure ==========
   retry:
-    needs: build
+    needs: [build, release]
     if: failure() && inputs.retry_count < 3
     runs-on: ubuntu-latest
     steps:

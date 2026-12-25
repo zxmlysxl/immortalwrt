@@ -101,7 +101,42 @@ apk upgrade
 
 ## 从源码构建
 
-环境要求：Debian 11/12 或 Ubuntu 22.04+（amd64），至少 4GB 内存（建议 8GB+）、25GB 可用磁盘（带缓存建议 50GB+），全程使用**非 root** 普通用户，路径与工作目录不要包含空格或中文。
+建议使用 **Debian 11/12 或 Ubuntu 22.04+**（amd64），至少 4GB 内存（建议 8GB+）、25GB 可用磁盘（带缓存建议 50GB+）。全程使用**非 root** 普通用户（装依赖时用 sudo），路径与工作目录不要包含空格或中文。
+
+### 1. 安装编译依赖
+
+Debian / Ubuntu 一次装全：
+
+```bash
+sudo apt update -y
+sudo apt full-upgrade -y
+sudo apt install -y ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential \
+  bzip2 ccache clang cmake cpio curl device-tree-compiler ecj fastjar flex gawk gettext gcc-multilib \
+  g++-multilib git gnutls-dev gperf haveged help2man intltool lib32gcc-s1 libc6-dev-i386 libelf-dev \
+  libglib2.0-dev libgmp3-dev libltdl-dev libmpc-dev libmpfr-dev libncurses-dev libpython3-dev \
+  libreadline-dev libssl-dev libtool libyaml-dev libz-dev lld llvm lrzsz genisoimage msmtp nano \
+  ninja-build p7zip p7zip-full patch pkgconf python3 python3-pip python3-ply python3-docutils \
+  python3-pyelftools qemu-utils re2c rsync scons squashfs-tools subversion swig texinfo uglifyjs \
+  upx-ucl unzip vim wget xmlto xxd zlib1g-dev zstd \
+  parted dosfstools
+```
+
+其中 `qemu-utils`、`genisoimage`、`parted`、`dosfstools` 用于生成 x86 镜像（VMDK/ISO/EFI 分区），不要漏装。
+
+也可以使用上游的一键脚本（会安装同一套依赖）：
+
+```bash
+sudo bash -c 'bash <(curl -s https://build-scripts.immortalwrt.org/init_build_environment.sh)'
+```
+
+注意事项：
+
+- 不要在 `root` 账号下编译，也不要给编译过程加 sudo。
+- **WSL**：需要从 `PATH` 中去掉 Windows 目录，详见 [Build system setup WSL](https://openwrt.org/docs/guide-developer/build-system/wsl)。
+- **macOS**：可以编译但不推荐，详见 [Build system setup macOS](https://openwrt.org/docs/guide-developer/build-system/buildroot.exigence.macosx)。
+- 其他发行版的依赖包名不同，参考 [Build system setup](https://openwrt.org/docs/guide-developer/build-system/install-buildsystem)。
+
+### 2. 获取源码并编译
 
 ```bash
 git clone -b master --single-branch --filter=blob:none https://github.com/zxmlysxl/immortalwrt.git

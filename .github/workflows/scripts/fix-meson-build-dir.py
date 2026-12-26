@@ -17,13 +17,43 @@ import re
 import sys
 
 ROOTS = ["feeds", "package"]
-PAT = re.compile(r"^(MESON_BUILD_DIR\s*:?=\s*)\$\(BUILD_DIR\)/\$\(PKG_NAME\)-\$\(PKG_VERSION\)")
+# NOTE: 必须带 re.MULTILINE, 否则 '^' 只匹配整个文件开头, 一行都匹配不上。
+# 2026-12-26: 上一版漏了 re.MULTILINE, 脚本输出 "no MESON_BUILD_DIR patch needed",
+# 结果 zstd 在 CI 里连挂 4 次。
+PAT = re.compile(
+    r"^(MESON_BUILD_DIR\s*(?::=|=)\s*)\$\(BUILD_DIR\)/\$\(PKG_NAME\)-\$\(PKG_VERSION\)",
+    re.MULTILINE,
+)
 
 changed = []
+
+
+def _scan_leftover():
+    """返回仍使用旧写法的 Makefile 列表(自检用)。"""
+    out = []
+    for root in ROOTS:
+        if not os.path.isdir(root):
+            continue
+        for dirpath, _dirs, files in os.walk(root, followlinks=True):
+            for fn in files:
+                if fn != "Makefile":
+                    continue
+                path = os.path.join(dirpath, fn)
+                try:
+                    with open(path, encoding="utf-8", errors="replace") as f:
+                        src = f.read()
+                except OSError:
+                    continue
+                if PAT.search(src):
+                    out.append(path)
+    return out
+
+
 for root in ROOTS:
     if not os.path.isdir(root):
         continue
-    for dirpath, _dirs, files in os.walk(root):
+    # followlinks=True: feeds install 后 package/feeds/** 全是符号链接, 不跟随就扫不到。
+    for dirpath, _dirs, files in os.walk(root, followlinks=True):
         for fn in files:
             if fn != "Makefile":
                 continue
@@ -45,5 +75,18 @@ if changed:
     print("\u2705 patched MESON_BUILD_DIR -> $(PKG_BUILD_DIR) in:")
     for p in changed:
         print("   - " + p)
+    leftover = _scan_leftover()
+    if leftover:
+        print("\u274c still unpatched:")
+        for p in leftover:
+            print("   - " + p)
+        sys.exit(1)
+    print("\u2705 self-check passed: no hardcoded MESON_BUILD_DIR left")
 else:
     print("ℹ️ no MESON_BUILD_DIR patch needed (already $(PKG_BUILD_DIR) or pattern not found)")
+    bad = _scan_leftover()
+    if bad:
+        print("\u274c hardcoded MESON_BUILD_DIR found but not patched:")
+        for p in bad:
+            print("   - " + p)
+        sys.exit(1)

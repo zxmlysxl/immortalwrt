@@ -49,6 +49,17 @@ jobs:
           fetch-depth: 1
           persist-credentials: true
 
+      # 2026-12-26: phase2 的 run 块里多写了一个 else/fi, bash 解析到那行才报错,
+      # 把"剔除失败包 -> 增量重试"整段逻辑悄悄废掉了, 白跑两轮。
+      # 开工前先自检所有 run 块的 bash 语法, 这种低级错误不许再溜过去。
+      - name: Validate workflow syntax
+        run: |
+          if python3 -c "import yaml" 2>/dev/null; then
+            python3 .github/workflows/scripts/check_workflow_syntax.py .github/workflows/weekly_build.yml
+          else
+            echo "::warning::runner 缺 pyyaml, 跳过 workflow 语法自检"
+          fi
+
       - name: Configure git
         run: |
           git config --global user.email "actions@github.com"
@@ -528,8 +539,6 @@ jobs:
           # 写回 defconfig 冲掉的 enabled 包
           grep -E '^(CONFIG_PACKAGE_[A-Za-z0-9._-]+|CONFIG_USE_APK|CONFIG_TARGET_[A-Za-z0-9._-]+|CONFIG_TARGET_ROOTFS_[A-Za-z0-9._-]+|CONFIG_TARGET_IMAGES_[A-Za-z0-9._-]+|CONFIG_TARGET_PROFILE_[A-Za-z0-9._-]+)=' /tmp/config-enabled-before-defconfig.txt | sort -u >> .config 2>/dev/null || true
           echo "写回 enabled 包数: $(grep -cE '^CONFIG_PACKAGE_' /tmp/config-enabled-before-defconfig.txt 2>/dev/null)"
-          # 应用 CI 配置覆盖(必须在 defconfig 之后: defconfig 会把非默认值的行重置)
-          sh .github/workflows/scripts/apply_config_overrides.sh .config
           echo "CONFIG_GOLANG_MOD_CACHE_WORLD_READABLE=y" >> .config
           # 注入编译时间戳
           sed -i "s/__BUILD_TIME__/$(date +\"%Y%m%d%H%M\")/g" .config
@@ -719,8 +728,13 @@ jobs:
           make defconfig
           grep -E '^(CONFIG_PACKAGE_[A-Za-z0-9._-]+|CONFIG_USE_APK|CONFIG_TARGET_[A-Za-z0-9._-]+)=' /tmp/phase2-enabled.txt | sort -u >> .config 2>/dev/null || true
           echo "Phase 2 写回 enabled 包数: $(grep -cE '^CONFIG_PACKAGE_' /tmp/phase2-enabled.txt 2>/dev/null)"
-          # 同样要在 defconfig 之后重新应用配置覆盖
-          sh .github/workflows/scripts/apply_config_overrides.sh .config
+          # 关键: defconfig / conf 重跑之后, 最终选中的包集合可能和 "Download sources"
+          # 步骤当时的集合不一致。2026-12-26 就是这么翻车的: 下载时 zstd 没被选中
+          # (源码没下), 编译时又被 Kconfig 默认值选上 -> 源码目录不存在 -> 秒失败。
+          # 所以编译前再补一次下载, 只补缺的文件, 很快。
+          echo "=== Re-download sources after final config ==="
+          make download -j$(nproc) 2>&1 | grep -v '^[[:space:]]*$' | tail -40
+          echo "download exit=${PIPESTATUS[0]}"
           # BBR 预设已提交进 target/linux/generic/config-6.18（TCP_CONG_BBR=y +
           # DEFAULT_BBR=y + NET_SCH_FQ=y），生成内核 .config 时 choice 已有解，
           # syncconfig 不再提问。defconfig 之后内核符号仍会保留在 .config，无需再写。
@@ -771,9 +785,6 @@ jobs:
                   PKG_DIR=$(find feeds package -maxdepth 4 -type d -name "$NAME" 2>/dev/null | head -1)
                   echo "PKG_DIR=$PKG_DIR"
                   [ -n "$PKG_DIR" ] && make -j1 "$PKG_DIR/compile" V=s 2>&1 | tee -a build.log | tail -80 || true
-                fi
-                else
-                  echo "WARN: 找不到 $NAME 的包目录, 跳过 V=s 诊断"
                 fi
                 # 必需包绝不能被静默剔除：tailscale 被剔除时固件里只剩一个
                 # 没有守护进程的 LuCI 界面 (run 48708361809 就这样"成功"了)。

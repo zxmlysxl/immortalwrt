@@ -1087,9 +1087,16 @@ jobs:
       - name: Resolve release tag
         id: tag
         run: |
-          ls -lh release-assets
-          TAG_DATE=$(ls release-assets/Z-ImmWrt-*.img.gz | head -1 | sed -E 's|.*Z-ImmWrt-([0-9]{8})-.*|\1|')
-          [ -n "$TAG_DATE" ] || { echo "无法从固件文件名解析日期"; exit 1; }
+          ls -lhR release-assets
+          # upload-artifact 会保留 bin/targets/x86/... 的目录层级, 下载回来是
+          # release-assets/x86/Z-ImmWrt-*.img.gz, 直接 ls release-assets/*.img.gz 匹配不到
+          # (run 51995592517: 两个固件都编出来了, release job 却因为这行报
+          #  "无法从固件文件名解析日期")。先拍平到 release-assets/ 根目录。
+          find release-assets -mindepth 2 -type f -name 'Z-ImmWrt-*.img.gz' -exec cp -f {} release-assets/ \;
+          IMG=$(ls release-assets/Z-ImmWrt-*.img.gz 2>/dev/null | head -1)
+          [ -n "$IMG" ] || { echo "无法从固件文件名解析日期 (release-assets 下没有 Z-ImmWrt-*.img.gz)"; exit 1; }
+          TAG_DATE=$(echo "$IMG" | sed -E 's|.*Z-ImmWrt-([0-9]{8})-.*|\1|')
+          [ -n "$TAG_DATE" ] || { echo "固件名里没解析出日期: $IMG"; exit 1; }
           echo "tag_date=$TAG_DATE" >> $GITHUB_OUTPUT
           echo "TAG=Z-ImmWrt-$TAG_DATE"
 

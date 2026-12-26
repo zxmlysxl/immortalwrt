@@ -380,6 +380,15 @@ jobs:
           ./scripts/feeds install -a
           ./scripts/feeds install -a -p zuoxm -f 2>/dev/null || true
 
+      # ========== Fix variant-aware MESON_BUILD_DIR ==========
+      # 2026-12-26: zstd 编译失败, 报 "Neither source directory ... nor build directory ... exist".
+      # 根因: 上游 feed 的 Makefile 写死 MESON_BUILD_DIR:=$(BUILD_DIR)/$(PKG_NAME)-$(PKG_VERSION)/...,
+      # 而本仓库 package.mk 给变体构建加了 $(PKG_NAME)-$(BUILD_VARIANT)/ 一层目录,
+      # 于是 meson 去一个不存在的路径找源码。统一改成 $(PKG_BUILD_DIR) 即可。
+      - name: Fix variant-aware MESON_BUILD_DIR
+        run: |
+          python3 .github/workflows/scripts/fix-meson-build-dir.py
+
       # ========== Patch plugins for upstream API drift ==========
       # 2026-12-17: 新固件里 wechatpush / lucky 报 JS 与 base 配置错误, 但版本号和
       # 老设备一模一样 —— 因为上游改了代码没升版本号:

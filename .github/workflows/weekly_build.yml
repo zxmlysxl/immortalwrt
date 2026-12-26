@@ -40,7 +40,16 @@ jobs:
       matrix:
         variant: [full, mini]
     env:
-      BUILD_VARIANT: ${{ matrix.variant }}
+      # 2026-12-27: 原来这里叫 BUILD_VARIANT, 但那是 OpenWrt 留给"按包选变体"的
+      # 内部变量(如 iproute2 的 ipfull/tctiny、libwebsockets 的 full)。
+      # 一旦在环境里全局设成 full/mini, 就会顶掉上游的变体选择:
+      #   - iproute2: BUILD_VARIANT=full 匹配不到任何变体 -> LIBBPF_FORCE 为空
+      #     -> configure 收到 "--libbpf_force=" 报 usage 直接失败
+      #   - libwebsockets(mini): 选不到 full 变体 -> 没开 LWS_WITH_LIBUV
+      #     -> ttyd 报 "libwebsockets was not build with libuv support"
+      # 现在固件层面的变体改名 FW_VARIANT, 只用于选 .config 和文件命名,
+      # 让 BUILD_VARIANT 留给构建系统按包分配。
+      FW_VARIANT: ${{ matrix.variant }}
 
     steps:
       - name: Checkout repository
@@ -383,7 +392,7 @@ jobs:
       # ========== Fix variant-aware MESON_BUILD_DIR ==========
       # 2026-12-26: zstd 编译失败, 报 "Neither source directory ... nor build directory ... exist".
       # 根因: 上游 feed 的 Makefile 写死 MESON_BUILD_DIR:=$(BUILD_DIR)/$(PKG_NAME)-$(PKG_VERSION)/...,
-      # 而本仓库 package.mk 给变体构建加了 $(PKG_NAME)-$(BUILD_VARIANT)/ 一层目录,
+      # 而 package.mk 在变体构建时会给 PKG_BUILD_DIR 加 $(PKG_NAME)-$(BUILD_VARIANT)/ 一层目录,
       # 于是 meson 去一个不存在的路径找源码。统一改成 $(PKG_BUILD_DIR) 即可。
       - name: Fix variant-aware MESON_BUILD_DIR
         run: |
@@ -479,8 +488,8 @@ jobs:
       # ========== Select variant .config ==========
       - name: Select variant config
         run: |
-          echo "=== Build variant: $BUILD_VARIANT ==="
-          if [ "$BUILD_VARIANT" = "mini" ]; then
+          echo "=== Build variant: $FW_VARIANT ==="
+          if [ "$FW_VARIANT" = "mini" ]; then
             if [ ! -f .config.mini ]; then
               echo "❌ .config.mini not found!"
               exit 1
@@ -936,7 +945,7 @@ jobs:
           fi
           TARGET_NAME=$(echo "$FIRMAGE_DIR" | sed 's|bin/targets/||' | tr '/' '-')
           VARIANT_SUFFIX=""
-          [ "$BUILD_VARIANT" = "mini" ] && VARIANT_SUFFIX="-mini"
+          [ "$FW_VARIANT" = "mini" ] && VARIANT_SUFFIX="-mini"
           NEW_NAME="Z-ImmWrt-${BUILD_DATE}-zuoxm-${TARGET_NAME}-efi${VARIANT_SUFFIX}.img.gz"
           mv "$FIRMWARE" "$NEW_NAME"
           SIZE=$(du -h "$NEW_NAME" | cut -f1)

@@ -591,6 +591,20 @@ jobs:
           cp files/10_system.js feeds/luci/modules/luci-mod-status/htdocs/luci-static/resources/view/status/include/10_system.js
           echo "✅ 10_system.js patched"
 
+      # ========== Patch DHCP 静态租约备注字段（中文设备名，仅显示层）==========
+      # files/patch_dhcp_remark.py 在 name 字段后插入 remark 字段：
+      # 中文名只写独立 UCI option 'remark'，dnsmasq/odhcpd 不读该 option，不进 DNS。
+      # 脚本对锚点缺失/文件缺失退出 0，不阻断编译。
+      - name: Patch DHCP static lease remark field
+        run: |
+          echo "=== Patching DHCP static lease remark field ==="
+          DHCP_JS="feeds/luci/modules/luci-mod-network/htdocs/luci-static/resources/view/network/dhcp.js"
+          if [ ! -f "$DHCP_JS" ]; then
+            echo "  WARN $DHCP_JS not found, skip"
+            exit 0
+          fi
+          python3 files/patch_dhcp_remark.py "$DHCP_JS" files/dhcp_remark_block.js
+
 
       # ========== Restore ccache/sstate cache ==========
       # ========== Patch future overview page (未来概览接管原生概览) ==========
